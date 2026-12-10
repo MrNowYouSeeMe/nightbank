@@ -4,13 +4,14 @@ import logging
 import os
 import re
 from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import asdict
 from typing import Any
 
 import httpx
 
 from .contract import DECISIONS, REASONS
-from .english import ALIAS, QUOTED, condition_tree, parts
+from .english import ALIAS, QUOTED, condition_tree, has_published_outcome, parts
 from .facts import FEATURES, KNOWN_FACTS, UNKNOWN
 from .rules import OPS, CompileError, Condition, Rule, Ruleset, read_condition
 
@@ -26,6 +27,14 @@ def enum(values: Any) -> dict[str, Any]:
 
 
 scalar = {'anyOf': [{'type': v} for v in ('string', 'integer', 'boolean', 'null')]}
+SPOKEN_WINDOWS = re.compile(r'\b(\d+) minutes (?:before|preceding)\b|\b(?:last|past|previous|preceding) (\d+) minutes\b', re.IGNORECASE)
+SPOKEN_LIMITS = re.compile(
+    r'\b(at least|no more than|more than|less than)\s+(-?\d+)\b|'
+    r'(?<!\w)(-?\d+)\s+(?:taka\s+|minutes\s+(?:ago\s+)?)?or\s+(more|less)\b',
+    re.IGNORECASE,
+)
+LIMIT_OP = {'at least': 'gte', 'no more than': 'lte', 'more than': 'gt', 'less than': 'lt',
+            'more': 'gte', 'less': 'lte'}
 condition_ref = {'$ref': '#/$defs/condition'}
 rule_schema = object_schema(when=condition_ref, decision=enum(DECISIONS), reason=enum(REASONS),
                             freeze={'type': 'boolean'}, stop={'type': 'boolean'})
@@ -37,6 +46,22 @@ SCHEMA['$defs'] = {'condition': {'anyOf': [
     object_schema(any={'type': 'array', 'items': condition_ref}),
     object_schema(**{'not': condition_ref}),
 ]}}
+
+
+def explicit_windows(text: str) -> set[int]:
+    return {int(before or previous) for before, previous in SPOKEN_WINDOWS.findall(QUOTED.sub('', text))}
+
+
+def schema_for(texts: list[str]) -> dict[str, Any]:
+    window_sets = [explicit_windows(text) for text in texts]
+    if not window_sets or any(not windows for windows in window_sets):
+        return SCHEMA
+    mentioned = set.union(*window_sets)
+    facts = {name for name in KNOWN_FACTS if name not in FEATURES or FEATURES[name].minutes is None
+             or FEATURES[name].minutes in mentioned}
+    schema = deepcopy(SCHEMA)
+    schema['$defs']['condition']['anyOf'][0]['properties']['fact'] = enum(facts | {UNKNOWN})
+    return schema
 
 
 def provider_instructions() -> str:
@@ -51,12 +76,21 @@ def provider_instructions() -> str:
         'More than is gt, less than is lt. Use all/any/not for condition groups. '
         'Read enabled facts exactly as worded, including which entity shares the history key, '
         'which windows apply and whether current is counted. Missing or null uses is_missing. '
-        f'The sentinel {UNKNOWN} represents an undefined fact (for example a risk score or unsupported window). '
+        'Do not regularize a published key name. For 60-minute outgoing counts use f.out_cnt_60m. '
+        'The card counts at 5, 15 and 30 minutes are f.card_cnt_5m, f.card_txn_15m and f.card_30m. '
+        'For 25-minute failed logins use f.failed_25m. Distinct earlier payer accounts at 60 minutes use f.payers_60m. '
+        'Distinct sender accounts at 30 minutes including the current transfer use f.cp_senders_30m. '
+        f'When no exact keyword exists, use {UNKNOWN} as the fact and preserve the operator. Never round a window '
+        'or substitute the closest published window. For example, a failed-login count in 17 minutes is undefined; '
+        f'its is_missing predicate uses {UNKNOWN}, even though failed-login counts in 20 and 30 minutes are published. '
         'Event facts use event.<path>. Built-ins: account.balance is the pre-event available balance; '
         'txn.hour is Dhaka hour; txn.geo_is_home checks same home location; txn.amount_pct_of_monthly_avg '
         'is the integer amount percentage; counterparty.is_new uses first_seen; counterparty.first_seen_days '
         'is calendar days since first_seen; counterparty.confirmed_fraud is analyst-confirmed; '
         'counterparty.mins_since_beneficiary_add uses the latest beneficiary add for this customer and payee. '
+        'The current payment memo or note is event.memo. Use f.last_memo or f.last_out_memo only when the text explicitly reads an earlier event. '
+        'The card payment entry mode is event.entry_mode (POS for point of sale or ONLINE for online). '
+        'event.method is only the password-reset method. '
         'A matched stop flag ends later evaluation, keep checking means stop=false. '
         'Rule metadata and defaults are supplied elsewhere. Here is the exhaustive history keyword table: '
         + json.dumps(features, ensure_ascii=False, separators=(',', ':'))
@@ -64,26 +98,49 @@ def provider_instructions() -> str:
 
 
 def validate_model_operands(node: dict[str, Any], text: str) -> None:
+    try:
+        local = read_condition(condition_tree(parts(text)[0]))
+    except CompileError:
+        local = None
+    if local is not None and local.fact and local != read_condition(node):
+        raise CompileError('Provider changed an independently recognized predicate')
+
     quotes = [json.loads(match[0]) for match in QUOTED.finditer(text)]
     numeric_source = QUOTED.sub('', text)
+    empty_condition_declared = re.search(r'\bempty (?:list|group|set)(?: of conditions)?\b', numeric_source, re.IGNORECASE) is not None
     numbers = {int(match) for match in re.findall(r'(?<!\w)-?\d+(?!\w)', numeric_source)}
-    leaves = []
+    windows = explicit_windows(text)
+    predicates = []
 
     def collect(part: dict[str, Any]) -> None:
         if 'fact' in part:
-            value = part['value']
-            leaves.extend(value if isinstance(value, list) else [value])
+            predicates.append(part)
         elif 'not' in part:
             collect(part['not'])
         else:
-            for child in next(iter(part.values())):
+            children = next(iter(part.values()))
+            if not children and not empty_condition_declared:
+                raise CompileError('Provider lost the condition in the English rule')
+            for child in children:
                 collect(child)
 
     collect(node)
+    leaves = [item for predicate in predicates for item in (
+        predicate['value'] if isinstance(predicate['value'], list) else [predicate['value']])]
     if any(value not in leaves for value in quotes):
         raise CompileError('Compiler changed a quoted literal')
     if any(type(value) is int and value not in numbers for value in leaves):
         raise CompileError('Compiler invented a numeric value')
+    for predicate in predicates:
+        spec = FEATURES.get(predicate['fact'])
+        if windows and spec is not None and spec.minutes is not None and spec.minutes not in windows:
+            raise CompileError('Compiler substituted an unstated history window')
+    limits = SPOKEN_LIMITS.findall(numeric_source.lower())
+    if len(predicates) == len(limits) == 1 and type(predicates[0]['value']) is int:
+        forward_op, forward_value, rear_value, rear_op = limits[0]
+        actual = predicates[0]['op'], predicates[0]['value']
+        if actual != (LIMIT_OP[forward_op or rear_op], int(forward_value or rear_value)):
+            raise CompileError('Compiler changed an explicit numeric boundary')
 
 
 Compiled = tuple[str, str, bool, bool, Condition]
@@ -113,7 +170,7 @@ class Compiler:
         key = tuple(sorted(texts))
         task = self.inflight.get(key)
         if task is None:
-            task = asyncio.create_task(self.with_provider(list(key), seconds))
+            task = asyncio.create_task(self.provider_batches(key, seconds))
             self.inflight[key] = task
 
             def done(result: asyncio.Task[list[Compiled]]) -> None:
@@ -124,6 +181,22 @@ class Compiler:
             task.add_done_callback(done)
         return dict(zip(key, await asyncio.shield(task)))
 
+    async def provider_batches(self, texts: tuple[str, ...], seconds: float) -> list[Compiled]:
+        if len(texts) <= 4:
+            return await self.with_provider(list(texts), seconds)
+        middle = (len(texts) + 1) // 2
+        tasks = [asyncio.create_task(self.with_provider(list(batch), seconds))
+                 for batch in (texts[:middle], texts[middle:])]
+        try:
+            first, second = await asyncio.gather(*tasks)
+            return first + second
+        finally:
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+
     async def with_provider(self, texts: list[str], seconds: float) -> list[Compiled]:
         if self.client is None or seconds <= 0:
             raise CompileError('No available rule compiler')
@@ -131,7 +204,8 @@ class Compiler:
             async with asyncio.timeout(max(0, seconds - 0.05)):
                 response = await self.client.post('responses', json={
                     'model': self.model, 'instructions': self.instructions, 'input': json.dumps(texts, ensure_ascii=False),
-                    'text': {'format': {'type': 'json_schema', 'name': 'night_watch_rules', 'strict': True, 'schema': SCHEMA}},
+                    'text': {'format': {'type': 'json_schema', 'name': 'night_watch_rules', 'strict': True,
+                                        'schema': schema_for(texts)}},
                     'store': False,
                 }, timeout=seconds)
                 response.raise_for_status()
@@ -181,6 +255,8 @@ class Compiler:
                 condition, decision, reason, freeze, stop = parts(text)
                 compiled[text] = decision, reason, freeze, stop, read_condition(condition_tree(condition))
             except CompileError:
+                if not has_published_outcome(text):
+                    raise CompileError('Rule is missing a published outcome') from None
                 missing.append(text)
         if missing:
             compiled.update(await self.compile_missing(missing, seconds))

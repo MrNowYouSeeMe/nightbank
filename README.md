@@ -24,7 +24,7 @@ python -B tests/run_http_suite.py
 
 `run_http_suite.py` temporary loopback Uvicorn চালিয়ে official Night 0 এবং synthetic JSON nights actual service-এ replay করে। Provider fault tests `pytest`-এ controlled injection দিয়ে চালানো হয়। নিজের deployed URL পরীক্ষা করতে `python -B tests/replay.py https://YOUR-SERVICE.onrender.com` চালাও। [Test fixture instructions](tests/README.md)
 
-[Verification report](docs/Verification.md)
+[Reported Render findings and fixes](docs/qa/REPORTED_COMPILER_FINDINGS.md) · [System QA](docs/qa/TEST_REPORT.md) · [Initial implementation verification](docs/Verification.md)
 
 ## Render settings
 

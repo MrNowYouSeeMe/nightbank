@@ -13,7 +13,7 @@ from .rules import CompileError, Ruleset
 log = logging.getLogger('nightbank.session')
 COMMIT_BUDGET = 7.6
 REPLY_BUDGET = 7.85
-MAX_COMPILE_SECONDS = 5.5
+MAX_COMPILE_SECONDS = COMMIT_BUDGET - 0.15
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,9 +185,18 @@ class Sessions:
 
     async def answer(self, event: Event, received: float) -> Reply:
         session = self.active.get(event.session)
+        if session is not None and not session.processed:
+            if session.worker is None:
+                # An uncommitted initial request cannot establish the opening ledger.
+                del self.active[event.session]
+                session = None
+            elif event.kind != 'SESSION_START':
+                raise Rejected('UNKNOWN_SESSION')
         if session is None:
             if event.kind != 'SESSION_START':
                 raise Rejected('UNKNOWN_SESSION')
+            if asyncio.get_running_loop().time() >= received + COMMIT_BUDGET:
+                return STALE
             session = self.active[event.session] = Session(event, self.compiler)
         return await session.answer(event, received)
 

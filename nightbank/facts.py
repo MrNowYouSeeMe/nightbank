@@ -120,14 +120,14 @@ class History:
         value = get_path(event.data, spec.key)
         if value is None:
             return None
-        lower = event.ts - timedelta(minutes=spec.minutes) if spec.minutes is not None else None
+        window = timedelta(minutes=spec.minutes) if spec.minutes is not None else None
         previous = self.indices.get((spec.key, value), [])
 
         def matching():
             if spec.current and qualifies(event, spec):
                 yield event
             for past in reversed(previous):
-                if lower and past.ts < lower:
+                if window is not None and event.ts - past.ts > window:
                     break
                 if past.ts <= event.ts and qualifies(past, spec):
                     yield past

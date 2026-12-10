@@ -100,6 +100,11 @@ for minutes in (10, 15, 20, 25, 30, 60):
 for minutes in (15, 30, 60, 90):
     ALIAS[f'the sum of amounts of {OUT} from the same account in the {minutes} minutes before this event'] = f'f.out_sum_{minutes}m'
 
+WINDOW = re.compile(r'\b\d+(?= minutes before this event\b)')
+WINDOW_PUBLISHING_PATTERNS = frozenset(
+    WINDOW.sub('{window}', phrase) for phrase, key in ALIAS.items() if key in FEATURES and WINDOW.search(phrase)
+)
+
 
 REASON_PHRASES = {
     'account takeover': 'ACCOUNT_TAKEOVER', 'mule activity': 'MULE_ACTIVITY',
@@ -109,6 +114,15 @@ REASON_PHRASES = {
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 ACTION = re.compile(r'\b(approve|hold|decline) it\b', re.IGNORECASE)
 END_WORDS = re.compile(r"(?:and\s+)?(?:(?:do not|don't) check any further rules|keep checking the rest)\b", re.IGNORECASE)
+OUTCOME_REASON = re.compile(r'\b(?:as (?:an? )?|with )(?:' + '|'.join(REASON_PHRASES) + r')\b', re.IGNORECASE)
+CONFIRMED_PAYEE = re.compile(
+    r"(?:the payee|this payee|this transfer's payee) (?:has been|was) confirmed as a fraudster by the (?:bank's )?analysts"
+    r'|(?:the )?analysts have confirmed (?:this|the) payee as a fraudster'
+)
+RECENT_BENEFICIARY = re.compile(
+    r"(?:the|this) customer (?:last )?added (?:this payee|this transfer's payee) as a beneficiary "
+    r'(\d+) minutes ago or (less|more)'
+)
 PLAIN_ENUM = {
     **{word.lower(): word for word in ('NPSB', 'BEFTN', 'RTGS', 'INTERNAL', 'STUDENT', 'SALARIED',
                                      'BUSINESS', 'ELDERLY', 'EXPAT_FAMILY', 'GENERAL', 'ONLINE', 'POS', 'FRAUD', 'LEGIT')},
@@ -153,6 +167,13 @@ def named(fact: str, op: str, value: Any = None) -> dict[str, Any]:
     return {'fact': fact, 'op': op, 'value': value}
 
 
+def has_published_outcome(text: str) -> bool:
+    # These three outcome markers are mandatory independent of where the condition is placed.
+    stripped = QUOTED.sub(' ', text).replace('’', "'")
+    return (bool(re.search(r'\b(?:approve|hold|decline)\b', stripped, re.IGNORECASE))
+            and OUTCOME_REASON.search(stripped) is not None and END_WORDS.search(stripped) is not None)
+
+
 def literal(text: str, quoted: tuple[str, ...]) -> Any:
     text = re.sub(r'^the (?:string|number) ', '', text.strip())
     if match := re.fullmatch(r'@q(\d+)@', text):
@@ -167,16 +188,44 @@ def literal(text: str, quoted: tuple[str, ...]) -> Any:
 
 
 def fact_name(phrase: str) -> str:
+    if re.fullmatch(r"the (?:(?:payment|transaction|transfer) memo|customer's note)(?:'s (?:complete|full|exact) (?:text|contents))?", phrase):
+        return 'event.memo'
+    phrase = re.sub(r'\bin the (?:last|past|preceding|previous) (\d+) minutes(?: before this (?:one|event|transfer|transaction|payment))?\b',
+                    r'in the \1 minutes before this event', phrase)
+    phrase = re.sub(r'\bminutes before this (?:one|transfer|transaction|payment)\b', 'minutes before this event', phrase)
+    if phrase.startswith('the number of '):
+        phrase = phrase.replace('from this account', 'from the same account')
+        phrase = re.sub(r'failed login attempts\b', 'failed logins', phrase)
+        phrase = re.sub(r'\bcard payments (?:made with|on) this card\b', 'card payments on the same card', phrase)
+        phrase = re.sub(r'^the number of (?:previous |earlier )?card payments ', 'the number of earlier card payments ', phrase)
+        if phrase == 'the number of failed logins by this customer in the 25 minutes before this event':
+            phrase = phrase.replace('number of failed', 'number of earlier failed', 1)
+    if match := re.fullmatch(r'the number of distinct accounts that sent transfers to this payee account in the (\d+) minutes before this event, (including|excluding) this (?:transfer|event)', phrase):
+        minutes, inclusion = match.groups()
+        if inclusion == 'including':
+            phrase = f'the number of distinct sending accounts for transfers to this payee account in the {minutes} minutes before this event{INCLUDE}'
+        else:
+            phrase = f'the number of distinct sending accounts for earlier transfers to this payee account in the {minutes} minutes before this event'
+    if phrase == "the full minutes since the customer last added this transfer's payee as a beneficiary":
+        phrase = 'the full minutes since this customer last added this payee as a beneficiary'
     if phrase in ALIAS:
         return ALIAS[phrase]
+    if WINDOW.sub('{window}', phrase) in WINDOW_PUBLISHING_PATTERNS:
+        return UNKNOWN
     raise CompileError('Unrecognized local fact wording')
 
 
 def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
     if match := re.fullmatch(r"(?:the customer's sim was swapped|their sim was swapped|the customer's latest sim swap was) (\d+) minutes ago or (less|more)", text):
         return named('f.mins_since_sim_swap', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
-    if re.fullmatch(r"it's a transfer to a payee (?:they|this customer) (?:have |has )?never paid before", text):
+    if re.fullmatch(r"(?:it's a transfer|it is a transfer|the transfer is) to a payee (?:they|this customer|the customer) (?:have |has )?never paid before", text):
         return named('counterparty.is_new', 'eq', True)
+    if CONFIRMED_PAYEE.fullmatch(text):
+        return named('counterparty.confirmed_fraud', 'eq', True)
+    if match := RECENT_BENEFICIARY.fullmatch(text):
+        return named('counterparty.mins_since_beneficiary_add', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
+    if match := re.fullmatch(r'(?:the|this) card (?:was|is) used (?:at (?:a )?)?(point of sale|online)', text):
+        return named('event.entry_mode', 'eq', 'POS' if match[1] == 'point of sale' else 'ONLINE')
     if match := re.fullmatch(r"(?:it is|it's|this event is) (?:a |an )?(.+)", text):
         name = PLAIN_ENUM.get(match[1])
         if name in {'TRANSFER', 'MFS_CASHOUT', 'CARD_TXN', 'BILL_PAY', 'LOGIN', 'SIM_SWAP', 'DEVICE_CHANGE',
@@ -220,10 +269,10 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
     raise CompileError('Unrecognized local predicate wording')
 
 
-def split_top(text: str, joiner: str) -> list[str]:
+def split_top(text: str, separator: str) -> list[str]:
     segments: list[str] = []
     start = depth = 0
-    separators = re.compile(r'\(|\)|,?\s+' + joiner + r'\s+(?!(?:more|less|null)\b)')
+    separators = re.compile(r'\(|\)|' + separator)
     for match in separators.finditer(text):
         if match[0] == '(':
             depth += 1
@@ -235,6 +284,26 @@ def split_top(text: str, joiner: str) -> list[str]:
     if not segments:
         return [text]
     return [*segments, text[start:].strip(' ,')]
+
+
+def split_connectors(text: str, joiner: str) -> list[str]:
+    return split_top(text, r',?\s+' + joiner + r'\s+(?!(?:more|less|null)\b)')
+
+
+def binary_group(text: str, joiner: str, quoted: tuple[str, ...], depth: int) -> list[dict[str, Any]]:
+    pieces = split_connectors(text, joiner)
+    if not 2 <= len(pieces) <= 12:
+        # Defer unfamiliar or unusually wide binary wording to the provider.
+        raise CompileError('Local binary group has no clear boundary')
+    glue = f' {joiner} '
+    for i in range(1, len(pieces)):
+        try:
+            left = grouped(glue.join(pieces[:i]), quoted, depth + 1)
+            right = grouped(glue.join(pieces[i:]), quoted, depth + 1)
+        except CompileError:
+            continue
+        return [left, right]
+    raise CompileError('Invalid nested binary group')
 
 
 def condition_tree(text: str) -> dict[str, Any]:
@@ -268,21 +337,20 @@ def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
         return {'all': [grouped(piece, quoted, depth + 1) for piece in pieces]}
     for prefix, op in (('all of these: ', 'all'), ('any one of these: ', 'any')):
         if text.startswith(prefix):
-            # Semicolons delimit a spoken list while commas can be part of list operands.
-            pieces = text[len(prefix):].split('; ')
+            rest = text[len(prefix):]
+            separator = r';\s*' if ';' in rest else r',\s*(?:(?:and|or)\s+)?'
+            pieces = split_top(rest, separator)
             if len(pieces) < 2:
                 raise CompileError('Local parser requires explicit spoken-list boundaries')
             return {op: [grouped(piece, quoted, depth + 1) for piece in pieces]}
     text = text.removeprefix('on top of both of those ')
     for prefix, op, joiner in (('both ', 'all', 'and'), ('either ', 'any', 'or')):
         if text.startswith(prefix):
-            segments = split_top(text[len(prefix):], joiner)
-            if len(segments) > 1:
-                return {op: [grouped(segment, quoted, depth + 1) for segment in segments]}
+            return {op: binary_group(text[len(prefix):], joiner, quoted, depth)}
     try:
         return leaf(text, quoted)
     except CompileError:
-        segments = split_top(text, 'and')
+        segments = split_connectors(text, 'and')
         if len(segments) > 1:
             return {'all': [grouped(segment, quoted, depth + 1) for segment in segments]}
         raise
