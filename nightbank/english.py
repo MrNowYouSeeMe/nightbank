@@ -58,7 +58,8 @@ WORDINGS = {
     'event.account_id': ('the source account identifier', 'the account the payment is from', 'the sending account ID'),
     'event.customer.id': ('the customer identifier', "the customer's ID", 'the ID of this customer'),
     'event.customer.segment': ('the customer segment', "the customer's segment", 'the segment of this customer'),
-    'event.customer.age_band': ('the customer age band', "the customer's age band", 'the age group of this customer'),
+    'event.customer.age_band': ('the customer age band', "the customer's age band", "this customer's age band",
+                                'the customer age group', 'the age group of this customer', 'age band'),
     'event.customer.account_age_days': ('the account age in days', 'the number of days since the account was opened', "the customer's account age in days"),
     'event.customer.last_active_days': ('the days since the customer last used the account before tonight', "the customer's days since last activity", 'the number of days of inactivity before this night'),
     'event.customer.avg_monthly_out': ('the average monthly outgoing amount', "the customer's average monthly outgoing amount", "the customer's average monthly spend"),
@@ -103,6 +104,18 @@ for minutes in (10, 15, 20, 25, 30, 60):
         'f.out_cnt_60m' if minutes == 60 else f'f.out_count_{minutes}m')
 for minutes in (15, 30, 60, 90):
     ALIAS[f'the sum of amounts of {OUT} from the same account in the {minutes} minutes before this event'] = f'f.out_sum_{minutes}m'
+
+TRANSFER_HISTORY_WORDINGS = {
+    'f.out_new_sum_90m': re.compile(
+        r'the sum of (?:the )?amounts of (?:earlier|previous) transfers (?:of|from) (?:the same|this) account '
+        r'to payees whose first[ -]paid date is (?:missing or null|null or missing|missing|null),? '
+        r'in the (\d+) minutes before this event'
+    ),
+    'f.tr_max_60m': re.compile(
+        r'the largest (?:amount of (?:earlier|previous) transfers|(?:earlier|previous) transfer amount) '
+        r'(?:of|from) (?:the same|this) account in the (\d+) minutes before this event'
+    ),
+}
 
 WINDOW = re.compile(r'\b\d+(?= minutes before this event\b)')
 WINDOW_PUBLISHING_PATTERNS = frozenset(
@@ -212,12 +225,22 @@ def fact_name(phrase: str) -> str:
         phrase = 'the full minutes since this customer last added this payee as a beneficiary'
     if phrase in ALIAS:
         return ALIAS[phrase]
+    if re.fullmatch(r'the number of (?:dhaka calendar days|calendar days in dhaka) '
+                    r'since (?:this|the) customer first paid (?:this payee|the transfer payee)', phrase):
+        return 'counterparty.first_seen_days'
+    for key, pattern in TRANSFER_HISTORY_WORDINGS.items():
+        if match := pattern.fullmatch(phrase):
+            return key if int(match[1]) == FEATURES[key].minutes else UNKNOWN
     if WINDOW.sub('{window}', phrase) in WINDOW_PUBLISHING_PATTERNS:
         return UNKNOWN
     raise CompileError('Unrecognized local fact wording')
 
 
 def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
+    if (re.fullmatch(r'(?:(?:the|this) customer is )?aged 60 or more', text)
+            or (text.endswith(' is 60 or more')
+                and ALIAS.get(text.removesuffix(' is 60 or more')) == 'event.customer.age_band')):
+        return named('event.customer.age_band', 'eq', '60+')
     if match := re.fullmatch(r"(?:the customer's sim was swapped|their sim was swapped|the customer's latest sim swap was) (\d+) minutes ago or (less|more)", text):
         return named('f.mins_since_sim_swap', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
     if re.fullmatch(r"(?:it's a transfer|it is a transfer|the transfer is) to a payee (?:they|this customer|the customer) (?:have |has )?never paid before", text):
@@ -233,7 +256,9 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
         if name in {'TRANSFER', 'MFS_CASHOUT', 'CARD_TXN', 'BILL_PAY', 'LOGIN', 'SIM_SWAP', 'DEVICE_CHANGE',
                     'PASSWORD_RESET', 'BENEFICIARY_ADD', 'SALARY_CREDIT', 'REMITTANCE_IN', 'ANALYST_VERDICT'}:
             return named('event.type', 'eq', name)
-    if match := re.fullmatch(r'(?:the transfer was |it was )?sent by (npsb|beftn|rtgs|internal)', text):
+    if match := re.fullmatch(
+        r'(?:(?:(?:the|this) transfer|it) (?:is|was) )?sent by (npsb|beftn|rtgs|internal)', text,
+    ):
         return named('event.rail', 'eq', match[1].upper())
     if match := re.fullmatch(
         r'(?:the|this) customer has failed to log in (?:(\d+) or more|at least (\d+)) times? in the '
@@ -336,16 +361,19 @@ def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
         return {'all': []}
     if text.startswith('any of an empty list of conditions'):
         return {'any': []}
-    if text.startswith('three things come together: '):
-        remainder = text.removeprefix('three things come together: ')
-        pieces = re.split(r', (?:and )?(?![^()]*\))', remainder, maxsplit=2)
-        return {'all': [grouped(piece, quoted, depth + 1) for piece in pieces]}
-    for prefix, op in (('all of these: ', 'all'), ('any one of these: ', 'any')):
+    for prefix, op, count in (
+        ('all of these: ', 'all', None),
+        ('any one of these: ', 'any', None),
+        ('three things: ', 'all', 3),
+        ('three things come together: ', 'all', 3),
+    ):
         if text.startswith(prefix):
             rest = text[len(prefix):]
-            separator = r';\s*' if ';' in rest else r',\s*(?:(?:and|or)\s+)?'
+            # A qualifier can contain a comma without starting a new predicate.
+            separator = (r';\s*' if ';' in rest else
+                         r',(?!\s*(?:including|excluding) this\b)\s*(?:(?:and|or)\s+)?')
             pieces = split_top(rest, separator)
-            if len(pieces) < 2:
+            if len(pieces) < 2 or (count is not None and len(pieces) != count):
                 raise CompileError('Local parser requires explicit spoken-list boundaries')
             return {op: [grouped(piece, quoted, depth + 1) for piece in pieces]}
     text = text.removeprefix('on top of both of those ')

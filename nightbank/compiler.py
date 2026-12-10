@@ -33,6 +33,11 @@ SPOKEN_LIMITS = re.compile(
     r'(?<!\w)(-?\d+)\s+(?:taka\s+|minutes\s+(?:ago\s+)?)?or\s+(more|less)\b',
     re.IGNORECASE,
 )
+HISTORY_AMOUNT_LIMIT = re.compile(
+    r'\b(?:whose|with)\s+(?:(?:the|an?)\s+)?amount\s+(?:(?:is|was|of)\s+)?'
+    rf'(?:{SPOKEN_LIMITS.pattern})',
+    re.IGNORECASE,
+)
 LIMIT_OP = {'at least': 'gte', 'no more than': 'lte', 'more than': 'gt', 'less than': 'lt',
             'more': 'gte', 'less': 'lte'}
 condition_ref = {'$ref': '#/$defs/condition'}
@@ -90,6 +95,9 @@ def provider_instructions() -> str:
         'counterparty.mins_since_beneficiary_add uses the latest beneficiary add for this customer and payee. '
         'The current payment memo or note is event.memo. Use f.last_memo or f.last_out_memo only when the text explicitly reads an earlier event. '
         'The card payment entry mode is event.entry_mode (POS for point of sale or ONLINE for online). '
+        'The age band "aged 60 or more" means event.customer.age_band eq "60+" (a string). '
+        'An amount limit inside a historical count describes which events count. '
+        'Use the comparison on the resulting count for the predicate operator and operand. '
         'event.method is only the password-reset method. '
         'A matched stop flag ends later evaluation, keep checking means stop=false. '
         'Rule metadata and defaults are supplied elsewhere. Here is the exhaustive history keyword table: '
@@ -108,7 +116,6 @@ def validate_model_operands(node: dict[str, Any], text: str) -> None:
     quotes = [json.loads(match[0]) for match in QUOTED.finditer(text)]
     numeric_source = QUOTED.sub('', text)
     empty_condition_declared = re.search(r'\bempty (?:list|group|set)(?: of conditions)?\b', numeric_source, re.IGNORECASE) is not None
-    numbers = {int(match) for match in re.findall(r'(?<!\w)-?\d+(?!\w)', numeric_source)}
     windows = explicit_windows(text)
     predicates = []
 
@@ -125,6 +132,12 @@ def validate_model_operands(node: dict[str, Any], text: str) -> None:
                 collect(child)
 
     collect(node)
+    if len(predicates) == 1:
+        spec = FEATURES.get(predicates[0]['fact'])
+        if spec is not None and spec.condition in {'large', 'small'}:
+            # The amount qualifies historical transactions, not the resulting count.
+            numeric_source = HISTORY_AMOUNT_LIMIT.sub(' ', numeric_source)
+    numbers = {int(match) for match in re.findall(r'(?<!\w)-?\d+(?!\w)', numeric_source)}
     leaves = [item for predicate in predicates for item in (
         predicate['value'] if isinstance(predicate['value'], list) else [predicate['value']])]
     if any(value not in leaves for value in quotes):

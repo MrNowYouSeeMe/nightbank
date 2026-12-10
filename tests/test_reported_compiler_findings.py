@@ -27,6 +27,12 @@ OBSERVE = {
 PAYEE_NEW = 'If the amount is 5000 Taka or more and the transfer is to a payee this customer has never paid before, hold it for the analysts as an account takeover and keep checking the rest.'
 PAYEE_ADDED = 'If the customer added this payee as a beneficiary 10 minutes ago or less, hold it for the analysts as mule activity and keep checking the rest.'
 PAYEE_FRAUD = 'If the payee has been confirmed as a fraudster by the analysts, decline it as mule activity and don’t check any further rules.'
+NEW_PAYEE_HOLD = ("If all of these: whether the payee is new is equal to true; "
+          "the number of calendar days in Dhaka since this customer first paid this payee is missing or null; "
+          "the sum of amounts of earlier transfers of the same account to payees whose first-paid date is "
+          "missing or null in the 90 minutes before this event is equal to 1000; "
+          "the largest amount of earlier transfers of the same account in the 60 minutes before this event "
+          "is equal to 2000, then hold it as mule activity, and don't check any further rules.")
 T = datetime.fromisoformat('2026-12-10T23:50:00+06:00')
 
 
@@ -248,6 +254,148 @@ def test_failed_25m_predicate_locally_matches_exact_boundary(target):
     assert (matched['decision'], matched['facts'], matched['balance_after']) == ('HOLD', {'f.failed_25m': 2}, 70)
     missed = send(target, night.make('TRANSFER', at=T + timedelta(seconds=1), amount=10))
     assert (missed['decision'], missed['facts'], missed['balance_after']) == ('APPROVE', {'f.failed_25m': 1}, 60)
+
+
+@pytest.mark.parametrize('rail', ('NPSB', 'BEFTN', 'RTGS', 'INTERNAL'))
+@pytest.mark.parametrize('subject', ('the transfer is', 'this transfer was', 'it was', ''))
+def test_sent_by_rail_compiles_to_published_enum(rail, subject):
+    source = f"If {subject + ' ' if subject else ''}sent by {rail}, then hold it as mule activity, and don't check any further rules."
+    text, *outcome = parts(source)
+    assert condition_tree(text) == {'fact': 'event.rail', 'op': 'eq', 'value': rail}
+    assert outcome == ['HOLD', 'MULE_ACTIVITY', False, True]
+
+
+@pytest.mark.parametrize('verdict', ('LEGIT', 'FRAUD'))
+def test_internal_rail_hold_settlement(target, verdict):
+    source = "If the transfer is sent by INTERNAL, then hold it as mule activity, and don't check any further rules."
+    night = fresh('internal-rail-settlement', balances={'A-1': 1000, 'A-2': 80_000},
+                  initial=rules(rule(source, id='R-EDGE')))
+    assert send(target, night.rows[0]['event']) == ACK
+    transfer = night.make('TRANSFER', amount=1000, rail='INTERNAL', counterparty={'account_id': 'A-2'})
+    held = send(target, transfer)
+    assert (held['decision'], held['reason_codes'], held['matched_rules'], held['actions'], held['balance_after']) == (
+        'HOLD', ['MULE_ACTIVITY'], ['R-EDGE'], [], 0)
+    before = send(target, night.make('TRANSFER', account='A-2', amount=81_000))
+    assert (before['decision'], before['balance_after']) == ('DECLINE', 80_000)
+    assert send(target, night.make('ANALYST_VERDICT', ref_seq=transfer['seq'], verdict=verdict)) == ACK
+    receiver = send(target, night.make('TRANSFER', account='A-2', amount=81_000))
+    sender = send(target, night.make('TRANSFER', amount=1000))
+    if verdict == 'LEGIT':
+        assert (receiver['decision'], receiver['balance_after']) == ('APPROVE', 0)
+        assert (sender['decision'], sender['balance_after']) == ('DECLINE', 0)
+    else:
+        assert (receiver['decision'], receiver['balance_after']) == ('DECLINE', 80_000)
+        assert (sender['decision'], sender['balance_after']) == ('APPROVE', 0)
+
+
+def test_new_payee_rule_has_exact_compiled_conditions():
+    text, *outcome = parts(NEW_PAYEE_HOLD)
+    assert condition_tree(text) == {'all': [
+        {'fact': 'counterparty.is_new', 'op': 'eq', 'value': True},
+        {'fact': 'counterparty.first_seen_days', 'op': 'is_missing', 'value': None},
+        {'fact': 'f.out_new_sum_90m', 'op': 'eq', 'value': 1000},
+        {'fact': 'f.tr_max_60m', 'op': 'eq', 'value': 2000},
+    ]}
+    assert outcome == ['HOLD', 'MULE_ACTIVITY', False, True]
+
+
+@pytest.mark.parametrize('boundary_probes', (False, True))
+def test_new_payee_sum_in_same_version_rules_update(target, boundary_probes):
+    original = rule('If the amount is more than 0 Taka, approve it with no fraud reason and keep checking the rest.',
+                    id='R-ORIGINAL')
+    night = fresh('same-version-new-payee', opening=20_000, initial=rules(original, version='V1'))
+    assert send(target, night.rows[0]['event']) == ACK
+    now = T + timedelta(minutes=20)
+    if boundary_probes:
+        send(target, night.make('TRANSFER', at=now - timedelta(seconds=5401), amount=250))
+    earlier = now - timedelta(minutes=90 if boundary_probes else 45)
+    prior = send(target, night.make('TRANSFER', at=earlier, amount=1000))
+    assert (prior['decision'], prior['matched_rules']) == ('APPROVE', ['R-ORIGINAL'])
+    send(target, night.make('TRANSFER', at=now - timedelta(minutes=30), amount=2000,
+                            counterparty={'first_seen': '2026-12-10'}))
+    if boundary_probes:
+        send(target, night.make('TRANSFER', at=now - timedelta(minutes=25), amount=3000, account='A-2'))
+        send(target, night.make('MFS_CASHOUT', at=now - timedelta(minutes=20), amount=2500))
+    update = night.make('RULES_UPDATE', at=now - timedelta(seconds=1),
+                        rules=rules(rule(NEW_PAYEE_HOLD, id='R-UPDATE', priority=20), version='V1'))
+    assert send(target, update) == ACK
+    result = send(target, night.make('TRANSFER', at=now, amount=1000))
+    assert (result['decision'], result['matched_rules'], result['balance_after']) == (
+        'HOLD', ['R-UPDATE'], 13_250 if boundary_probes else 16_000)
+    assert result['facts'] == {'counterparty.is_new': True, 'counterparty.first_seen_days': None,
+                               'f.out_new_sum_90m': 1000, 'f.tr_max_60m': 2000}
+    assert send(target, night.make('SESSION_END')) == ACK
+
+
+@pytest.mark.parametrize('prefix', ('three things', 'three things come together', 'all of these'))
+def test_spoken_group_keeps_history_qualifier_together(prefix):
+    source = (f'{prefix}: the largest card payment amount on the same card in the 120 minutes before this event, '
+              'including this event if it qualifies is at least 20 Taka, '
+              'the card payment entry mode is ONLINE, and the amount is at least 10 Taka')
+    assert condition_tree(source) == {'all': [
+        {'fact': 'f.card_max_120m', 'op': 'gte', 'value': 20},
+        {'fact': 'event.entry_mode', 'op': 'eq', 'value': 'ONLINE'},
+        {'fact': 'event.amount', 'op': 'gte', 'value': 10},
+    ]}
+
+
+@pytest.mark.parametrize('phrase', (
+    ('the sum of amounts of earlier transfers of the same account to payees whose first-paid date is missing '
+     'or null in the 89 minutes before this event'),
+    'the largest amount of earlier transfers of the same account in the 59 minutes before this event',
+))
+def test_transfer_history_paraphrase_does_not_alias_unpublished_window(phrase):
+    assert condition_tree(f'{phrase} is missing or null') == {
+        'fact': '__unknown_fact__', 'op': 'is_missing', 'value': None,
+    }
+
+
+@pytest.mark.parametrize('condition', (
+    "the customer's age band is 60 or more",
+    'the customer is aged 60 or more',
+    'aged 60 or more',
+))
+def test_spoken_age_band_matches_only_60_plus(target, condition):
+    text = f'If {condition}, hold it as mule activity and keep checking the rest.'
+    assert condition_tree(condition) == {'fact': 'event.customer.age_band', 'op': 'eq', 'value': '60+'}
+    night = fresh('spoken-age-band', opening=100, initial=rules(rule(text)))
+    assert send(target, night.rows[0]['event']) == ACK
+    older = send(target, night.make('TRANSFER', customer={'age_band': '60+'}))
+    younger = send(target, night.make('TRANSFER', account='A-2', customer={'age_band': '46-59'}))
+    assert (older['decision'], older['matched_rules']) == ('HOLD', ['R-01'])
+    assert (younger['decision'], younger['matched_rules']) == ('APPROVE', [])
+
+
+@pytest.mark.parametrize(('fact', 'description', 'bound'), [
+    ('f.dev_big_60m', (
+        'the number of earlier transfers or MFS cash-outs of the same device whose amount is at least 10000 Taka '
+        'in the 60 minutes before this event'
+    ), 10000),
+    ('f.small_card_10m', (
+        'the number of earlier card payments of the same card whose amount is 100 Taka or less '
+        'in the 10 minutes before this event'
+    ), 100),
+    ('f.small_card_10m', (
+        'the number of earlier card payments of the same card whose amount is no more than 100 Taka '
+        'in the 10 minutes before this event'
+    ), 100),
+])
+def test_provider_distinguishes_count_boundary_from_history_amount_filter(fact, description, bound):
+    def source(comparison):
+        return f'If {description} {comparison}, hold it as mule activity and keep checking the rest.'
+
+    for comparison, op, value in (
+        ('equals 2', 'eq', 2),
+        ('does not equal 2', 'neq', 2),
+        ('is one of these: 2, 3', 'in', [2, 3]),
+        ('is at least 2', 'gte', 2),
+        ('is 2 or less', 'lte', 2),
+    ):
+        validate_model_operands({'fact': fact, 'op': op, 'value': value}, source(comparison))
+    with pytest.raises(CompileError, match='changed an explicit numeric boundary'):
+        validate_model_operands({'fact': fact, 'op': 'gt', 'value': 2}, source('is at least 2'))
+    with pytest.raises(CompileError, match='invented a numeric value'):
+        validate_model_operands({'fact': fact, 'op': 'eq', 'value': bound}, source('equals 2'))
 
 
 def test_zero_hold_capacity_downshifts_to_approve(target):

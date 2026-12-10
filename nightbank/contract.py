@@ -167,7 +167,7 @@ def read_event(raw: bytes) -> Event:
     ts, received_at = timestamp(obj, 'ts'), timestamp(obj, 'received_at')
     if kind not in TYPE_FIELDS:
         raise Rejected('UNKNOWN_TYPE')
-    if received_at < ts or ((seq == 1) != (kind == 'SESSION_START')):
+    if received_at < ts:
         raise Rejected('INVALID_FIELD')
 
     data: dict[str, Any] = {'type': kind, **strings(obj, *TYPE_FIELDS[kind])}

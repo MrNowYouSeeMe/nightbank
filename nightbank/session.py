@@ -73,6 +73,8 @@ class Session:
             if item.event.fingerprint != event.fingerprint:
                 return CONFLICT
         else:
+            if (event.seq == 1) != (event.kind == 'SESSION_START'):
+                raise Rejected('INVALID_FIELD')
             self.bank.validate(event)
             loop = asyncio.get_running_loop()
             item = Pending(event, loop.create_future(), received, received + COMMIT_BUDGET)
@@ -190,11 +192,13 @@ class Sessions:
                 # An uncommitted initial request cannot establish the opening ledger.
                 del self.active[event.session]
                 session = None
-            elif event.kind != 'SESSION_START':
+            elif event.kind != 'SESSION_START' and event.seq not in session.pending:
                 raise Rejected('UNKNOWN_SESSION')
         if session is None:
             if event.kind != 'SESSION_START':
                 raise Rejected('UNKNOWN_SESSION')
+            if event.seq != 1:
+                raise Rejected('INVALID_FIELD')
             if asyncio.get_running_loop().time() >= received + COMMIT_BUDGET:
                 return STALE
             session = self.active[event.session] = Session(event, self.compiler)

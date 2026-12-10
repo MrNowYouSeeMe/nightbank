@@ -12,7 +12,7 @@ from replay import compare
 from main import create_app
 from nightbank import session as scheduler
 from nightbank.compiler import Compiler
-from nightbank.contract import read_event
+from nightbank.contract import Rejected, read_event
 from nightbank.english import condition_tree, parts
 from nightbank.facts import BUILT_INS, EVENT_PATHS, FEATURES
 from nightbank.rules import CompileError, read_condition
@@ -40,6 +40,68 @@ def test_contract_and_catalog():
         assert (response.status_code, response.json()) == (200, {'status': 'ok'})
         response = client.post('/decide', content=b'{"amount":1,"amount":2}')
         assert (response.status_code, response.json()) == (400, {'error': 'MALFORMED_JSON'})
+
+
+def test_cross_type_collision_preserves_processed_response_and_start_validation():
+    with TestClient(create_app(Compiler(enable_openai=False))) as client:
+        night = Night('cross-type-collision', opening=100)
+        start = night.rows[0]['event']
+        payment = night.make('TRANSFER', amount=10)
+        start_reply = client.post('/decide', json=start)
+        payment_reply = client.post('/decide', json=payment)
+        assert start_reply.status_code == payment_reply.status_code == 200
+        for conflicting in (payment | {'seq': 1}, start | {'seq': 2}):
+            result = client.post('/decide', json=conflicting)
+            assert (result.status_code, result.json()) == (409, {'error': 'PAYLOAD_MISMATCH'})
+        assert client.post('/decide', json=start).content == start_reply.content
+        assert client.post('/decide', json=payment).content == payment_reply.content
+        wrong_slot = client.post('/decide', json=start | {'seq': 3})
+        assert (wrong_slot.status_code, wrong_slot.json()) == (400, {'error': 'INVALID_FIELD'})
+        assert client.post('/decide', json=night.make('TRANSFER', amount=10)).json()['balance_after'] == 80
+
+        unknown = Night('unknown-cross-type')
+        unknown_start = unknown.rows[0]['event']
+        without_start = client.post('/decide', json=unknown.make('TRANSFER') | {'seq': 1})
+        assert (without_start.status_code, without_start.json()) == (400, {'error': 'UNKNOWN_SESSION'})
+        invalid_start = client.post('/decide', json=unknown_start | {'seq': 2})
+        assert (invalid_start.status_code, invalid_start.json()) == (400, {'error': 'INVALID_FIELD'})
+        assert client.post('/decide', json=unknown_start).status_code == 200
+
+
+def test_pending_start_reports_cross_type_collision_without_activating_session():
+    class WaitingCompiler(Compiler):
+        def __init__(self):
+            super().__init__(enable_openai=False)
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def compile(self, config, seconds):
+            self.entered.set()
+            await self.release.wait()
+            return await super().compile(config, seconds)
+
+    async def run():
+        night = Night('pending-start-collision', opening=100)
+        start = night.rows[0]['event']
+        payment = night.make('TRANSFER', amount=10)
+        compiler = WaitingCompiler()
+        sessions = Sessions(compiler)
+        initiating = asyncio.create_task(submit(sessions, start))
+        try:
+            await asyncio.wait_for(compiler.entered.wait(), timeout=1)
+            collision = await submit(sessions, payment | {'seq': 1})
+            assert (collision.status, body(collision)) == (409, {'error': 'PAYLOAD_MISMATCH'})
+            with pytest.raises(Rejected, match='UNKNOWN_SESSION'):
+                await submit(sessions, payment)
+            compiler.release.set()
+            assert (await initiating).status == 200
+            assert body(await submit(sessions, payment))['balance_after'] == 90
+        finally:
+            compiler.release.set()
+            await asyncio.gather(initiating, return_exceptions=True)
+            await sessions.close()
+
+    asyncio.run(run())
 
 
 def test_cancelling_waiter_preserves_pending_duplicate():
