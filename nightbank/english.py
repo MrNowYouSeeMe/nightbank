@@ -2,7 +2,7 @@ import json
 import re
 from typing import Any
 
-from .facts import CUSTOMER, FEATURES, UNKNOWN
+from .facts import CARD, CUSTOMER, FEATURES, UNKNOWN
 from .rules import CompileError
 
 OUT = 'outgoing payments (transfers, mfs cash-outs, card payments or bill payments)'
@@ -10,6 +10,10 @@ INCLUDE = ', including this event if it qualifies'
 FAILED_LOGIN_WINDOWS = {
     spec.minutes: key for key, spec in FEATURES.items()
     if spec.key == CUSTOMER and spec.op == 'count' and spec.condition == 'failed' and spec.minutes is not None
+}
+CARD_HISTORY_WINDOWS = {
+    (spec.op, spec.minutes, spec.current): key for key, spec in FEATURES.items()
+    if spec.key == CARD and spec.op in {'count', 'max'} and not spec.condition
 }
 ALIAS = {
     'the amount': 'event.amount', 'the memo': 'event.memo',
@@ -68,9 +72,13 @@ WORDINGS = {
     'event.device_id': ('the device identifier', 'the device used for this event', 'the ID of the device used'),
     'event.rail': ('the transfer rail', 'the rail of the transfer', 'the payment rail used'),
     'event.memo': ('the memo', 'the payment memo', 'the note written by the customer'),
-    'event.counterparty.account_id': ("the payee's account identifier", "the payee's account ID", 'the receiving account identifier'),
-    'event.counterparty.bank': ("the payee's bank", 'the bank of the payee', 'the receiving bank'),
-    'event.counterparty.name': ("the payee's name", 'the name of the payee', 'the name of the receiving party'),
+    'event.counterparty.account_id': ("the payee's account identifier", "the payee's account ID",
+                                      'the payee account identifier', 'the payee account id',
+                                      'the receiving account identifier'),
+    'event.counterparty.bank': ("the payee's bank", 'the payee bank', "the payee's bank name",
+                                'the bank of the payee', 'the bank of this payee', 'the receiving bank'),
+    'event.counterparty.name': ("the payee's name", 'the payee name', 'the name of the payee',
+                                'the name of this payee', 'the name of the receiving party'),
     'event.counterparty.first_seen': ('the date this customer first paid this payee', 'the first payment date for this payee', 'the date the payee was first paid by this customer'),
     'event.agent_id': ('the cash-out agent identifier', 'the ID of the MFS agent', 'the agent used for this cash-out'),
     'event.card_id': ('the card identifier', 'the ID of the card used', 'the payment card identifier'),
@@ -114,12 +122,13 @@ NEW_PAYEE_SUM = (
 )
 NEW_HISTORICAL_PAYEE = (
     r'to (?:new payees|payees (?:whose (?:first[ -]paid date|first payment date|date of first payment) '
-    r'(?:is|was) (?:missing or null|null or missing|missing|null)'
+    r'(?:is|was) (?:missing or null|null or missing|absent or null|null or absent|missing|absent|null)'
     r'|(?:the|this) customer (?:has|had) (?:never|not) paid before))'
 )
 PAYMENT_HISTORY_WORDINGS = (
     ('f.out_new_sum_90m', re.compile(rf'{NEW_PAYEE_SUM} {NEW_HISTORICAL_PAYEE},? {HISTORY_WINDOW}')),
     ('f.out_new_sum_90m', re.compile(rf'{NEW_PAYEE_SUM} {HISTORY_WINDOW},? {NEW_HISTORICAL_PAYEE}')),
+    ('f.bills_20m', re.compile(rf'the number of {EARLIER} bill payments {SAME_ACCOUNT} {HISTORY_WINDOW}')),
     ('f.tr_max_60m', re.compile(
         rf'the largest (?:amount of {EARLIER} transfers|{EARLIER} transfer amount) {SAME_ACCOUNT} {HISTORY_WINDOW}'
     )),
@@ -134,6 +143,16 @@ PAYMENT_HISTORY_WORDINGS = (
     ('f.small_card_10m', re.compile(
         rf'the number of {EARLIER} card payments (?:of|on) the same card whose amount is '
         rf'(?:no more than 100(?: taka)?|100(?: taka)? or less) {HISTORY_WINDOW}'
+    )),
+)
+
+CARD_SCOPE = rf'(?:on|of) (?:the same|this) card {HISTORY_WINDOW}'
+CARD_INCLUSION = r'(?:,? (including|excluding) this (?:card payment|payment|event)(?: if it qualifies)?)?'
+CARD_HISTORY_WORDINGS = (
+    ('count', re.compile(rf'the number of (?:{EARLIER} )?card payments {CARD_SCOPE}{CARD_INCLUSION}')),
+    ('max', re.compile(
+        rf'the largest (?:amount of (?:{EARLIER} )?card payments|(?:{EARLIER} )?card payment amount) '
+        rf'{CARD_SCOPE}{CARD_INCLUSION}'
     )),
 )
 
@@ -155,6 +174,14 @@ OUTCOME_REASON = re.compile(r'\b(?:as (?:an? )?|with )(?:' + '|'.join(REASON_PHR
 NEW_PAYEE_TRANSFER = re.compile(
     r"(?:whether )?(?:it's a transfer|(?:it|this|this event) is a transfer|(?:the|this) transfer is) to a payee "
     r"(?:they|this customer|the customer) (?:(?:(?:have|has) )?never|(?:have|has) not) paid before"
+)
+HOME_LOCATION = re.compile(
+    r"(?:whether )?the (?:event|payment|transaction) location (?:is exactly|exactly matches) "
+    r"(?:the|this) customer's home location"
+)
+BENEFICIARY_MINUTES = re.compile(
+    r"the (?:number of )?(?:full )?minutes since (?:the|this) customer (?:last|most recently) added "
+    r"(?:this payee|this transfer's payee) as a beneficiary"
 )
 CONFIRMED_PAYEE = re.compile(
     r"(?:the payee|this payee|this transfer's payee) (?:has been|was) confirmed as a fraudster by the (?:bank's )?analysts"
@@ -231,7 +258,7 @@ def literal(text: str, quoted: tuple[str, ...]) -> Any:
 def fact_name(phrase: str) -> str:
     if re.fullmatch(r"the (?:(?:payment|transaction|transfer) memo|customer's note)(?:'s (?:complete|full|exact) (?:text|contents))?", phrase):
         return 'event.memo'
-    phrase = re.sub(r'\bin the (?:last|past|preceding|previous) (\d+) minutes(?: before this (?:one|event|transfer|transaction|payment))?\b',
+    phrase = re.sub(r'\b(?:in|during) the (?:last|past|preceding|previous) (\d+) minutes(?: before this (?:one|event|transfer|transaction|payment))?\b',
                     r'in the \1 minutes before this event', phrase)
     phrase = re.sub(r'\bminutes before this (?:one|transfer|transaction|payment)\b', 'minutes before this event', phrase)
     if phrase.startswith('the number of '):
@@ -245,10 +272,12 @@ def fact_name(phrase: str) -> str:
             phrase = f'the number of distinct sending accounts for transfers to this payee account in the {minutes} minutes before this event{INCLUDE}'
         else:
             phrase = f'the number of distinct sending accounts for earlier transfers to this payee account in the {minutes} minutes before this event'
-    if phrase == "the full minutes since the customer last added this transfer's payee as a beneficiary":
-        phrase = 'the full minutes since this customer last added this payee as a beneficiary'
     if phrase in ALIAS:
         return ALIAS[phrase]
+    if BENEFICIARY_MINUTES.fullmatch(phrase):
+        return 'counterparty.mins_since_beneficiary_add'
+    if HOME_LOCATION.fullmatch(phrase):
+        return 'txn.geo_is_home'
     if re.fullmatch(r'the number of (?:dhaka calendar days|calendar days in dhaka) '
                     r'since (?:this|the) customer first paid (?:this payee|the transfer payee)', phrase):
         return 'counterparty.first_seen_days'
@@ -257,6 +286,9 @@ def fact_name(phrase: str) -> str:
     for key, pattern in PAYMENT_HISTORY_WORDINGS:
         if match := pattern.fullmatch(phrase):
             return key if int(match[1]) == FEATURES[key].minutes else UNKNOWN
+    for op, pattern in CARD_HISTORY_WORDINGS:
+        if match := pattern.fullmatch(phrase):
+            return CARD_HISTORY_WINDOWS.get((op, int(match[1]), match[2] == 'including'), UNKNOWN)
     if WINDOW.sub('{window}', phrase) in WINDOW_PUBLISHING_PATTERNS:
         return UNKNOWN
     raise CompileError('Unrecognized local fact wording')
@@ -271,6 +303,8 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
         return named('f.mins_since_sim_swap', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
     if ALIAS.get(text) == 'counterparty.is_new' or NEW_PAYEE_TRANSFER.fullmatch(text):
         return named('counterparty.is_new', 'eq', True)
+    if ALIAS.get(text) == 'txn.geo_is_home' or HOME_LOCATION.fullmatch(text):
+        return named('txn.geo_is_home', 'eq', True)
     if CONFIRMED_PAYEE.fullmatch(text):
         return named('counterparty.confirmed_fraud', 'eq', True)
     if match := RECENT_BENEFICIARY.fullmatch(text):
@@ -424,6 +458,7 @@ def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
             # Qualifiers and literal lists can contain commas inside a predicate.
             separator = (r';\s*' if ';' in rest else
                          r',(?!\s*(?:(?:including|excluding) this\b|ignoring case:|'
+                         r'in the (?:(?:last|past|preceding|previous) )?\d+ minutes\b|'
                          r'(?:and\s+)?(?:@q\d+@|-?\d+|true|false|null)(?=\s*(?:,|$))))'
                          r'\s*(?:(?:and|or)\s+)?')
             pieces = split_top(rest, separator)

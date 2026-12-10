@@ -537,6 +537,8 @@ def test_provider_cannot_drop_negated_history_or_change_boolean_type():
      'CALL_CENTER', 'f.last_reset_method'),
     ('MFS_CASHOUT', {'amount': 509}, 'the largest amount of earlier MFS cash-outs from this account in the past 45 minutes',
      509, 'f.cash_max_45m'),
+    ('BILL_PAY', {'amount': 51}, 'the number of previous bill payments of this account during the last 20 minutes',
+     1, 'f.bills_20m'),
 ])
 def test_history_sum_paraphrases_preserve_both_ruleset_updates(target, support_kind, support_fields, subject, value, key):
     old_wording = ('the total amount of earlier transfers from this account in the past 90 minutes to payees '
@@ -604,6 +606,123 @@ def test_compound_priority_with_parenthesized_booleans(target, other, false_fiel
         result = send(target, event)
         assert (result['decision'], result['reason_codes'], result['matched_rules'], result['facts'],
                 result['balance_after']) == (expected, reasons, matches, {'counterparty.is_new': is_new}, balance)
+
+
+@pytest.mark.parametrize(('left', 'right'), [
+    ('rail', 'bank'), ('bank', 'name'), ('bank', 'amount'), ('bank', 'beneficiary'),
+    ('name', 'beneficiary'), ('new', 'beneficiary'), ('account', 'beneficiary'),
+])
+def test_reported_payee_field_pairs_preserve_exact_strings(target, left, right):
+    predicates = {
+        'rail': 'the transfer is sent by RTGS',
+        'bank': 'the payee bank equals "City Bank"',
+        'name': 'the name of this payee is equal to "  RÁKIB  "',
+        'amount': 'the amount equals 77',
+        'beneficiary': ('the number of full minutes since this customer most recently added this payee '
+                        'as a beneficiary is missing or null'),
+        'new': 'whether this is a transfer to a payee this customer has never paid before',
+        'account': 'the payee account identifier equals "X-999"',
+    }
+    a, b = predicates[left], predicates[right]
+    both = (f"If both ({a}) and ({b}), decline it as an account takeover "
+            "and don't check any further rules.")
+    xor = (f'If either both ({a}) and it is not the case that ({b}) or '
+           f'both it is not the case that ({a}) and ({b}), hold it as card testing and keep checking the rest.')
+    night = fresh('payee-field-pair', opening=800_000, initial=rules(
+        rule(both, id='R-BOTH', priority=10), rule(xor, id='R-XOR', priority=20)))
+    assert send(target, night.rows[0]['event']) == ACK
+    if right == 'beneficiary':
+        assert send(target, night.make('BENEFICIARY_ADD', beneficiary={'account_id': 'X-OLD'})) == ACK
+        assert send(target, night.make('BENEFICIARY_ADD', account='A-2', beneficiary={'account_id': 'X-FRESH'})) == ACK
+
+    balance = 800_000
+    for a_matches, b_matches, decision, reason, matched in (
+        (False, True, 'HOLD', 'CARD_TESTING', ['R-XOR']),
+        (True, True, 'DECLINE', 'ACCOUNT_TAKEOVER', ['R-BOTH']),
+        (False, False, 'APPROVE', 'NONE', []),
+        (True, False, 'HOLD', 'CARD_TESTING', ['R-XOR']),
+    ):
+        matched_values = {left: a_matches, right: b_matches}
+        if matched_values.get('account'):
+            payee = 'X-999'
+            if right == 'beneficiary' and not b_matches:
+                assert send(target, night.make('BENEFICIARY_ADD', beneficiary={'account_id': payee})) == ACK
+        else:
+            payee = 'X-FRESH' if matched_values.get('beneficiary') else 'X-OLD'
+        misspelled_name = '  RA\u0301KIB  ' if right == 'name' else 'RÁKIB'
+        amount = 77 if matched_values.get('amount') else 76
+        result = send(target, night.make(
+            'TRANSFER', amount=amount, rail='RTGS' if matched_values.get('rail') else 'NPSB',
+            counterparty={'account_id': payee,
+                          'bank': 'City Bank' if matched_values.get('bank') else 'city bank',
+                          'name': '  RÁKIB  ' if matched_values.get('name') else misspelled_name,
+                          'first_seen': None if matched_values.get('new') else '2026-12-09'},
+        ))
+        if decision != 'DECLINE':
+            balance -= amount
+        assert (result['decision'], result['reason_codes'], result['matched_rules'], result['balance_after']) == (
+            decision, [reason], matched, balance)
+
+
+def test_card_history_paraphrases_compile_in_one_update(target):
+    night = fresh('card-history-update', opening=40_000)
+    assert send(target, night.rows[0]['event']) == ACK
+    now = T + timedelta(hours=1)
+    for before, amount in ((7201, 10_000), (1801, 80), (1800, 60), (900, 40), (600, 30), (300, 20), (120, 10)):
+        send(target, night.make('CARD_TXN', at=now - timedelta(seconds=before), amount=amount))
+    send(target, night.make('CARD_TXN', at=now - timedelta(seconds=60), amount=5000, card_id='K-2'))
+    predicates = [f'the number of previous card payments of the same card in the past {minutes} minutes equals {count}'
+                  for minutes, count in ((5, 2), (10, 3), (15, 4), (30, 5))]
+    predicates.append('the largest amount of earlier card payments of the same card in the preceding '
+                      '120 minutes, including this card payment equals 1000')
+    source = ('If all of these: ' + ', '.join(predicates) +
+              ', then hold it as card testing and keep checking the rest.')
+    assert send(target, night.make('RULES_UPDATE', at=now - timedelta(seconds=1), rules=rules(rule(source)))) == ACK
+    result = send(target, night.make('CARD_TXN', at=now, amount=1000))
+    assert (result['decision'], result['facts']) == ('HOLD', {
+        'f.card_cnt_5m': 2, 'f.card_count_10m': 3, 'f.card_txn_15m': 4,
+        'f.card_30m': 5, 'f.card_max_120m': 1000,
+    })
+
+
+def test_memo_substring_and_bare_home_location_compile_together(target):
+    source = ('If all of these: the payment memo contains any of these, ignoring case: "Café", "টাকা", '
+              "and whether the payment location is exactly the customer's home location, "
+              'then hold it as mule activity and keep checking the rest.')
+    night = fresh('memo-home-location', initial=rules(rule(source)))
+    assert send(target, night.rows[0]['event']) == ACK
+    for memo, geo, decision in (('CAFE\u0301', 'Rajshahi', 'HOLD'), ('CAFE\u0301', 'rajshahi', 'APPROVE'),
+                                ('other', 'Rajshahi', 'APPROVE')):
+        reply = send(target, night.make('TRANSFER', memo=memo, geo=geo))
+        assert (reply['decision'], reply['facts']) == (decision, {'txn.geo_is_home': geo == 'Rajshahi'})
+
+
+def test_new_payee_history_window_comma_stays_inside_predicate(target):
+    source = ('If all of these: whether the payee is new is equal to true, '
+              'the sum of amounts of earlier transfers from the same account to payees the customer had never '
+              'paid before, in the 90 minutes before this event equals 8000, '
+              'then hold it as mule activity and keep checking the rest.')
+    night = fresh('new-payee-history-window-comma', opening=50_000)
+    now = T + timedelta(minutes=20)
+    assert send(target, night.rows[0]['event']) == ACK
+    for before, amount, day in ((5401, 1100, None), (5400, 8000, None), (120, 900, '2026-12-09')):
+        send(target, night.make('TRANSFER', at=now - timedelta(seconds=before), amount=amount,
+                                counterparty={'first_seen': day}))
+    assert send(target, night.make('RULES_UPDATE', at=now - timedelta(seconds=1), rules=rules(rule(source)))) == ACK
+    reply = send(target, night.make('TRANSFER', at=now, amount=700))
+    assert (reply['decision'], reply['facts']) == ('HOLD', {
+        'counterparty.is_new': True, 'f.out_new_sum_90m': 8000,
+    })
+
+
+@pytest.mark.parametrize(('window', 'direction', 'key'), [
+    (30, 'excluding', 'f.card_max_30m'), (120, 'including', 'f.card_max_120m'),
+    (30, 'including', '__unknown_fact__'), (120, 'excluding', '__unknown_fact__'),
+])
+def test_card_max_paraphrase_keeps_window_and_current_inclusion(window, direction, key):
+    text = (f'the largest amount of earlier card payments of the same card in the past {window} minutes, '
+            f'{direction} this card payment is missing or null')
+    assert condition_tree(text) == {'fact': key, 'op': 'is_missing', 'value': None}
 
 
 def test_zero_hold_capacity_downshifts_to_approve(target):
