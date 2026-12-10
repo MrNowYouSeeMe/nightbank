@@ -1,0 +1,159 @@
+{
+ "night": "feature-mins-since-login-empty",
+ "path": "main",
+ "waves": [],
+ "saved_reference": 0.0,
+ "saved_if_answered": 0.0,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "TEST-feature-mins-since-login-empty",
+    "seq": 1,
+    "received_at": "2026-12-10T22:30:00+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:30:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 3,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-1",
+       "customer_id": "C-1",
+       "balance": 250000
+      },
+      {
+       "account_id": "A-2",
+       "customer_id": "C-2",
+       "balance": 250000
+      },
+      {
+       "account_id": "A-3",
+       "customer_id": "C-3",
+       "balance": 250000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": []
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-mins-since-login-empty",
+    "seq": 2,
+    "received_at": "2026-12-11T01:14:59+06:00",
+    "ts": "2026-12-11T01:14:59+06:00",
+    "type": "RULES_UPDATE",
+    "rules": {
+     "version": "R-2",
+     "default": {
+      "decision": "APPROVE",
+      "reason": "NONE"
+     },
+     "rules": [
+      {
+       "id": "R-01",
+       "priority": 10,
+       "enabled": true,
+       "text": "If the full minutes since this customer’s latest successful login is missing or null, approve it with no fraud reason and keep checking the rest."
+      }
+     ]
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-mins-since-login-empty",
+    "seq": 3,
+    "received_at": "2026-12-11T01:15:00+06:00",
+    "ts": "2026-12-11T01:15:00+06:00",
+    "type": "TRANSFER",
+    "rail": "NPSB",
+    "device_id": "D-1",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-1",
+     "bank": "Example Bank",
+     "name": "Example Payee",
+     "first_seen": null
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 60
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [
+     "R-01"
+    ],
+    "actions": [],
+    "balance_after": 249940,
+    "facts": {
+     "f.mins_since_login": null
+    },
+    "explanation": "APPROVE by R-01 (NONE); facts: f.mins_since_login=null."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-mins-since-login-empty",
+    "seq": 4,
+    "received_at": "2026-12-11T01:15:01+06:00",
+    "ts": "2026-12-11T01:15:01+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  }
+ ]
+}

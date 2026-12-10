@@ -1,0 +1,1145 @@
+{
+ "night": "rush-30-no-overspend",
+ "path": "main",
+ "waves": [
+  {
+   "kind": "ooo",
+   "order": [
+    31,
+    30,
+    29,
+    28,
+    27,
+    26,
+    25,
+    24,
+    23,
+    22,
+    21,
+    20,
+    19,
+    18,
+    17,
+    16,
+    15,
+    14,
+    13,
+    12,
+    11,
+    10,
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2
+   ]
+  }
+ ],
+ "saved_reference": -300.0,
+ "saved_if_answered": -300.0,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 1,
+    "received_at": "2026-12-10T22:30:00+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:30:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 3,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-1",
+       "customer_id": "C-1",
+       "balance": 100
+      },
+      {
+       "account_id": "A-2",
+       "customer_id": "C-2",
+       "balance": 100
+      },
+      {
+       "account_id": "A-3",
+       "customer_id": "C-3",
+       "balance": 100
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": []
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 2,
+    "received_at": "2026-12-10T22:30:01+06:00",
+    "ts": "2026-12-10T22:30:01+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 90,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 3,
+    "received_at": "2026-12-10T22:30:02+06:00",
+    "ts": "2026-12-10T22:30:02+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 80,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 4,
+    "received_at": "2026-12-10T22:30:03+06:00",
+    "ts": "2026-12-10T22:30:03+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 70,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 5,
+    "received_at": "2026-12-10T22:30:04+06:00",
+    "ts": "2026-12-10T22:30:04+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 60,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 6,
+    "received_at": "2026-12-10T22:30:05+06:00",
+    "ts": "2026-12-10T22:30:05+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 50,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 7,
+    "received_at": "2026-12-10T22:30:06+06:00",
+    "ts": "2026-12-10T22:30:06+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 40,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 8,
+    "received_at": "2026-12-10T22:30:07+06:00",
+    "ts": "2026-12-10T22:30:07+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 30,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 9,
+    "received_at": "2026-12-10T22:30:08+06:00",
+    "ts": "2026-12-10T22:30:08+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 20,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 10,
+    "received_at": "2026-12-10T22:30:09+06:00",
+    "ts": "2026-12-10T22:30:09+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 10,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 11,
+    "received_at": "2026-12-10T22:30:10+06:00",
+    "ts": "2026-12-10T22:30:10+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 12,
+    "received_at": "2026-12-10T22:30:11+06:00",
+    "ts": "2026-12-10T22:30:11+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 13,
+    "received_at": "2026-12-10T22:30:12+06:00",
+    "ts": "2026-12-10T22:30:12+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 14,
+    "received_at": "2026-12-10T22:30:13+06:00",
+    "ts": "2026-12-10T22:30:13+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 15,
+    "received_at": "2026-12-10T22:30:14+06:00",
+    "ts": "2026-12-10T22:30:14+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 16,
+    "received_at": "2026-12-10T22:30:15+06:00",
+    "ts": "2026-12-10T22:30:15+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 17,
+    "received_at": "2026-12-10T22:30:16+06:00",
+    "ts": "2026-12-10T22:30:16+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 18,
+    "received_at": "2026-12-10T22:30:17+06:00",
+    "ts": "2026-12-10T22:30:17+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 19,
+    "received_at": "2026-12-10T22:30:18+06:00",
+    "ts": "2026-12-10T22:30:18+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 20,
+    "received_at": "2026-12-10T22:30:19+06:00",
+    "ts": "2026-12-10T22:30:19+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 21,
+    "received_at": "2026-12-10T22:30:20+06:00",
+    "ts": "2026-12-10T22:30:20+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 22,
+    "received_at": "2026-12-10T22:30:21+06:00",
+    "ts": "2026-12-10T22:30:21+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 23,
+    "received_at": "2026-12-10T22:30:22+06:00",
+    "ts": "2026-12-10T22:30:22+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 24,
+    "received_at": "2026-12-10T22:30:23+06:00",
+    "ts": "2026-12-10T22:30:23+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 25,
+    "received_at": "2026-12-10T22:30:24+06:00",
+    "ts": "2026-12-10T22:30:24+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 26,
+    "received_at": "2026-12-10T22:30:25+06:00",
+    "ts": "2026-12-10T22:30:25+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 27,
+    "received_at": "2026-12-10T22:30:26+06:00",
+    "ts": "2026-12-10T22:30:26+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 28,
+    "received_at": "2026-12-10T22:30:27+06:00",
+    "ts": "2026-12-10T22:30:27+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 29,
+    "received_at": "2026-12-10T22:30:28+06:00",
+    "ts": "2026-12-10T22:30:28+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 30,
+    "received_at": "2026-12-10T22:30:29+06:00",
+    "ts": "2026-12-10T22:30:29+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 31,
+    "received_at": "2026-12-10T22:30:30+06:00",
+    "ts": "2026-12-10T22:30:30+06:00",
+    "type": "BILL_PAY",
+    "biller_category": "ELECTRICITY",
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 10
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0,
+    "explanation": "DECLINE (INSUFFICIENT_FUNDS)."
+   },
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "TEST-rush-30-no-overspend",
+    "seq": 32,
+    "received_at": "2026-12-10T22:30:31+06:00",
+    "ts": "2026-12-10T22:30:31+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  }
+ ]
+}

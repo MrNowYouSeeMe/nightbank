@@ -1,0 +1,386 @@
+{
+ "night": "feature-small-card-10m-history",
+ "path": "main",
+ "waves": [],
+ "saved_reference": 0.0,
+ "saved_if_answered": 0.0,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 1,
+    "received_at": "2026-12-10T22:30:00+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:30:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 3,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-1",
+       "customer_id": "C-1",
+       "balance": 250000
+      },
+      {
+       "account_id": "A-2",
+       "customer_id": "C-2",
+       "balance": 250000
+      },
+      {
+       "account_id": "A-3",
+       "customer_id": "C-3",
+       "balance": 250000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": []
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 2,
+    "received_at": "2026-12-11T01:04:59+06:00",
+    "ts": "2026-12-11T01:04:59+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-1",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 100
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249900,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 3,
+    "received_at": "2026-12-11T01:05:00+06:00",
+    "ts": "2026-12-11T01:05:00+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-1",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 100
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249800,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 4,
+    "received_at": "2026-12-11T01:14:55+06:00",
+    "ts": "2026-12-11T01:14:55+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-1",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 100
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249700,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 5,
+    "received_at": "2026-12-11T01:14:56+06:00",
+    "ts": "2026-12-11T01:14:56+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-3",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 100
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249600,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 6,
+    "received_at": "2026-12-11T01:14:57+06:00",
+    "ts": "2026-12-11T01:14:57+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-1",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 101
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249499,
+    "facts": {},
+    "explanation": "APPROVE (NONE)."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 7,
+    "received_at": "2026-12-11T01:14:58+06:00",
+    "ts": "2026-12-11T01:14:58+06:00",
+    "type": "LOGIN",
+    "device_id": "D-1",
+    "geo": "Dhaka",
+    "success": false,
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 8,
+    "received_at": "2026-12-11T01:14:59+06:00",
+    "ts": "2026-12-11T01:14:59+06:00",
+    "type": "RULES_UPDATE",
+    "rules": {
+     "version": "R-2",
+     "default": {
+      "decision": "APPROVE",
+      "reason": "NONE"
+     },
+     "rules": [
+      {
+       "id": "R-01",
+       "priority": 10,
+       "enabled": true,
+       "text": "If the number of earlier card payments on the same card with an amount of 100 Taka or less in the 10 minutes before this event is missing or null, approve it with no fraud reason and keep checking the rest."
+      }
+     ]
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 9,
+    "received_at": "2026-12-11T01:15:00+06:00",
+    "ts": "2026-12-11T01:15:00+06:00",
+    "type": "CARD_TXN",
+    "card_id": "K-1",
+    "entry_mode": "ONLINE",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-1",
+    "amount": 60
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 249439,
+    "facts": {
+     "f.small_card_10m": 2
+    },
+    "explanation": "APPROVE (NONE); facts: f.small_card_10m=2."
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-feature-small-card-10m-history",
+    "seq": 10,
+    "received_at": "2026-12-11T01:15:01+06:00",
+    "ts": "2026-12-11T01:15:01+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  }
+ ]
+}
