@@ -381,8 +381,10 @@ def test_spoken_age_band_matches_only_60_plus(target, condition):
     ), 100),
 ])
 def test_provider_distinguishes_count_boundary_from_history_amount_filter(fact, description, bound):
+    fallback_description = description.replace('the number of', 'the count of', 1)
+
     def source(comparison):
-        return f'If {description} {comparison}, hold it as mule activity and keep checking the rest.'
+        return f'If {fallback_description} {comparison}, hold it as mule activity and keep checking the rest.'
 
     for comparison, op, value in (
         ('equals 2', 'eq', 2),
@@ -396,6 +398,132 @@ def test_provider_distinguishes_count_boundary_from_history_amount_filter(fact, 
         validate_model_operands({'fact': fact, 'op': 'gt', 'value': 2}, source('is at least 2'))
     with pytest.raises(CompileError, match='invented a numeric value'):
         validate_model_operands({'fact': fact, 'op': 'eq', 'value': bound}, source('equals 2'))
+
+
+def test_rules_update_keeps_historical_payee_sum_inside_negation(target):
+    age = 'the full minutes since this customer last added this payee as a beneficiary'
+    sum_canonical = ('the sum of amounts of earlier transfers from the same account to payees the customer had '
+                     'never paid before, in the 90 minutes before this event')
+    sum_paraphrase = ('the sum of earlier transfer amounts from this account in the last 90 minutes to payees '
+                      'the customer has never paid before')
+    positive = (f'If both {age} is equal to 5 and {sum_canonical} is equal to 733, '
+                'hold it as mule activity and keep checking the rest.')
+    negative = (f'If both {age} is equal to 5 and it is not the case that {sum_paraphrase} equals 764, '
+                'hold it as mule activity and keep checking the rest.')
+    night = fresh('negated-payee-history', opening=10_000, initial=rules(version='V1'))
+    assert send(target, night.rows[0]['event']) == ACK
+    send(target, night.make('BENEFICIARY_ADD', at=T - timedelta(seconds=330)))
+    send(target, night.make('TRANSFER', at=T - timedelta(seconds=300), amount=733))
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(positive), version='V1'))) == ACK
+    held = night.make('TRANSFER', at=T - timedelta(seconds=20), amount=31)
+    result = send(target, held)
+    assert (result['decision'], result['facts']) == (
+        'HOLD', {'counterparty.mins_since_beneficiary_add': 5, 'f.out_new_sum_90m': 733})
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(negative), version='V1'))) == ACK
+    result = send(target, night.make('TRANSFER', at=T, amount=37))
+    assert (result['decision'], result['matched_rules'], result['facts']) == (
+        'APPROVE', [], {'counterparty.mins_since_beneficiary_add': 5, 'f.out_new_sum_90m': 764})
+    assert send(target, night.make('ANALYST_VERDICT', ref_seq=held['seq'], verdict='FRAUD')) == ACK
+    result = send(target, night.make('BILL_PAY', amount=19))
+    assert (result['decision'], result['balance_after'], result['facts']) == (
+        'APPROVE', 9211, {'counterparty.mins_since_beneficiary_add': None, 'f.out_new_sum_90m': 801})
+
+
+def test_rules_update_compiles_negated_inclusive_sender_count(target):
+    cash_max = 'the largest earlier MFS cash-out amount from the same account in the 45 minutes before this event'
+    senders = ('the number of distinct sending accounts for transfers to this payee account in the 30 minutes '
+               'before this event, including this event if it qualifies')
+    positive = (f'If both {cash_max} is equal to 509 and {senders} is equal to 2, '
+                'hold it as mule activity and keep checking the rest.')
+    negative = ('If both the largest amount of earlier MFS cash-outs of this account in the past 45 minutes '
+                'equals 509 and it is not the case that the number of distinct accounts that sent transfers '
+                'to this payee account in the past 30 minutes, including this transfer equals 2, '
+                'hold it as mule activity and keep checking the rest.')
+    night = fresh('negated-sender-count', opening=10_000)
+    assert send(target, night.rows[0]['event']) == ACK
+    send(target, night.make('MFS_CASHOUT', amount=509))
+    send(target, night.make('TRANSFER', account='A-2', amount=20))
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(positive, id='R-POS')))) == ACK
+    result = send(target, night.make('TRANSFER'))
+    assert (result['decision'], result['matched_rules'], result['facts']) == (
+        'HOLD', ['R-POS'], {'f.cash_max_45m': 509, 'f.cp_senders_30m': 2})
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(negative, id='R-NEG')))) == ACK
+    same_payee = send(target, night.make('TRANSFER'))
+    assert (same_payee['decision'], same_payee['matched_rules'], same_payee['facts']) == (
+        'APPROVE', [], {'f.cash_max_45m': 509, 'f.cp_senders_30m': 2})
+    send(target, night.make('LOGIN'))
+    new_payee = send(target, night.make('TRANSFER', counterparty={'account_id': 'X-2'}))
+    assert (new_payee['decision'], new_payee['matched_rules'], new_payee['facts']) == (
+        'HOLD', ['R-NEG'], {'f.cash_max_45m': 509, 'f.cp_senders_30m': 1})
+
+
+@pytest.mark.parametrize('other_fact', ('amount', 'payee'))
+def test_reported_bare_new_payee_phrase_preserves_xor_truth_table(target, other_fact):
+    new = 'whether this is a transfer to a payee the customer has never paid before'
+    other = 'the amount equals 77' if other_fact == 'amount' else 'the payee\'s account identifier is equal to "X-999"'
+    both = f"If both {new} and {other}, decline it as mule activity and don't check any further rules."
+    xor = (f'If either both {new} and it is not the case that {other} or '
+           f'both it is not the case that {new} and {other}, hold it as mule activity and keep checking the rest.')
+    night = fresh('new-payee-xor', opening=800_000, initial=rules(
+        rule(both, id='R-BOTH', priority=10), rule(xor, id='R-XOR', priority=20)))
+    assert send(target, night.rows[0]['event']) == ACK
+    balance = 800_000
+    for is_new, is_other, expected, matches in (
+        (False, False, 'APPROVE', []),
+        (True, False, 'HOLD', ['R-XOR']),
+        (False, True, 'HOLD', ['R-XOR']),
+        (True, True, 'DECLINE', ['R-BOTH']),
+    ):
+        amount = 77 if other_fact == 'amount' and is_other else 76
+        payee = 'X-999' if other_fact == 'payee' and is_other else 'X-771'
+        result = send(target, night.make('TRANSFER', amount=amount, counterparty={
+            'account_id': payee, 'first_seen': None if is_new else '2026-12-09',
+        }))
+        if expected != 'DECLINE':
+            balance -= amount
+        assert (result['decision'], result['matched_rules'], result['facts'], result['balance_after']) == (
+            expected, matches, {'counterparty.is_new': is_new}, balance)
+
+
+@pytest.mark.parametrize(('fact', 'condition', 'kind', 'amounts', 'count'), [
+    ('f.dev_big_60m', (
+        'the number of earlier transfers or MFS cash-outs of the same device whose amount is at least '
+        '10000 Taka in the 60 minutes before this event equals 1'
+    ), 'TRANSFER', (10_000, 9999), 1),
+    ('f.small_card_10m', (
+        'the number of earlier card payments of the same card whose amount is 100 Taka or less '
+        'in the 10 minutes before this event equals 2'
+    ), 'CARD_TXN', (100, 99, 101), 2),
+])
+def test_reported_filtered_count_rules_compile_without_provider(target, fact, condition, kind, amounts, count):
+    text = f'If {condition}, hold it as mule activity and keep checking the rest.'
+    night = fresh('filtered-count-wording', opening=40_000)
+    assert send(target, night.rows[0]['event']) == ACK
+    for amount in amounts:
+        send(target, night.make(kind, amount=amount))
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(text)))) == ACK
+    result = send(target, night.make(kind, amount=amounts[0]))
+    assert (result['decision'], result['matched_rules'], result['facts']) == ('HOLD', ['R-01'], {fact: count})
+
+
+def test_provider_cannot_drop_negated_history_or_change_boolean_type():
+    source = ('If all of these: whether this is a transfer to a payee the customer has never paid before; '
+              'it is not the case that the sum of earlier transfer amounts from this account in the last '
+              '90 minutes to payees the customer has never paid before equals 1, '
+              'hold it as mule activity and keep checking the rest.')
+    parsed = condition_tree(parts(source)[0])
+    expected = {'all': [
+        {'fact': 'counterparty.is_new', 'op': 'eq', 'value': True},
+        {'not': {'fact': 'f.out_new_sum_90m', 'op': 'eq', 'value': 1}},
+    ]}
+    assert parsed == expected
+    validate_model_operands(expected, source)
+    with pytest.raises(CompileError, match='independently recognized condition'):
+        validate_model_operands({'all': expected['all'][:1]}, source)
+    with pytest.raises(CompileError, match='independently recognized condition'):
+        validate_model_operands({'all': [
+            {'fact': 'counterparty.is_new', 'op': 'eq', 'value': 1}, expected['all'][1],
+        ]}, source)
 
 
 def test_zero_hold_capacity_downshifts_to_approve(target):

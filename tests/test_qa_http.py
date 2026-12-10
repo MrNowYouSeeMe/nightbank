@@ -120,6 +120,37 @@ def test_official_and_independently_recalculated_night_over_real_http(real_api):
         assert observer.arrivals[name + '-qa-wire'] == [1, 2, 4, 3, 5, 6, 7]
 
 
+def test_gap_wait_applies_only_to_first_delivery(real_api):
+    base, _ = real_api
+    night = Night('qa-gap-cached', opening=0)
+    start = night.rows[0]['event']
+    late_credit = night.make('SALARY_CREDIT', amount=100)
+    bill = night.make('BILL_PAY', amount=10)
+    top_up = night.make('SALARY_CREDIT', amount=100)
+    later_bill = night.make('BILL_PAY', amount=10)
+    gap = start['config']['gap_timeout_ms'] / 1000
+    with httpx.Client(base_url=base, timeout=8) as client:
+        assert client.post('/decide', json=start).status_code == 200
+        before = time.perf_counter()
+        first = client.post('/decide', json=bill)
+        first_elapsed = time.perf_counter() - before
+        assert first_elapsed >= gap
+        assert (first.status_code, first.json()['decision'], first.json()['balance_after']) == (200, 'DECLINE', 0)
+        late = client.post('/decide', json=late_credit)
+        assert (late.status_code, late.json()) == (409, {'error': 'STALE_SEQ'})
+        credit = client.post('/decide', json=top_up)
+        assert (credit.status_code, credit.json()['balance_after']) == (200, 100)
+        before = time.perf_counter()
+        duplicate = client.post('/decide', json=bill)
+        duplicate_elapsed = time.perf_counter() - before
+        assert duplicate_elapsed < gap
+        assert (duplicate.status_code, duplicate.content) == (first.status_code, first.content)
+        after = client.post('/decide', json=later_bill)
+        assert (after.status_code, after.json()['decision'], after.json()['balance_after']) == (200, 'APPROVE', 90)
+        assert client.post('/decide', json=night.make('SESSION_END')).status_code == 200
+    print(f'LOOPBACK gap first={first_elapsed:.3f}s cached duplicate={duplicate_elapsed:.3f}s')
+
+
 def test_health_and_thirty_pending_duplicates(real_api):
     async def run():
         base, _ = real_api

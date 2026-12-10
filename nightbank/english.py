@@ -105,17 +105,33 @@ for minutes in (10, 15, 20, 25, 30, 60):
 for minutes in (15, 30, 60, 90):
     ALIAS[f'the sum of amounts of {OUT} from the same account in the {minutes} minutes before this event'] = f'f.out_sum_{minutes}m'
 
-TRANSFER_HISTORY_WORDINGS = {
-    'f.out_new_sum_90m': re.compile(
-        r'the sum of (?:the )?amounts of (?:earlier|previous) transfers (?:of|from) (?:the same|this) account '
-        r'to payees whose first[ -]paid date is (?:missing or null|null or missing|missing|null),? '
-        r'in the (\d+) minutes before this event'
-    ),
-    'f.tr_max_60m': re.compile(
-        r'the largest (?:amount of (?:earlier|previous) transfers|(?:earlier|previous) transfer amount) '
-        r'(?:of|from) (?:the same|this) account in the (\d+) minutes before this event'
-    ),
-}
+HISTORY_WINDOW = r'in the (\d+) minutes before this event'
+SAME_ACCOUNT = r'(?:of|from) (?:the same|this) account'
+EARLIER = r'(?:earlier|previous)'
+NEW_PAYEE_SUM = rf'the sum of (?:the )?(?:amounts of {EARLIER} transfers|{EARLIER} transfer amounts) {SAME_ACCOUNT}'
+NEW_HISTORICAL_PAYEE = (
+    r'to payees (?:whose first[ -]paid date is (?:missing or null|null or missing|missing|null)'
+    r'|(?:the|this) customer (?:has|had) never paid before)'
+)
+PAYMENT_HISTORY_WORDINGS = (
+    ('f.out_new_sum_90m', re.compile(rf'{NEW_PAYEE_SUM} {NEW_HISTORICAL_PAYEE},? {HISTORY_WINDOW}')),
+    ('f.out_new_sum_90m', re.compile(rf'{NEW_PAYEE_SUM} {HISTORY_WINDOW},? {NEW_HISTORICAL_PAYEE}')),
+    ('f.tr_max_60m', re.compile(
+        rf'the largest (?:amount of {EARLIER} transfers|{EARLIER} transfer amount) {SAME_ACCOUNT} {HISTORY_WINDOW}'
+    )),
+    ('f.cash_max_45m', re.compile(
+        rf'the largest (?:amount of {EARLIER} mfs cash-outs|{EARLIER} mfs cash-out amount) '
+        rf'{SAME_ACCOUNT} {HISTORY_WINDOW}'
+    )),
+    ('f.dev_big_60m', re.compile(
+        rf'the number of {EARLIER} transfers or mfs cash-outs (?:of|on) the same device whose amount is '
+        rf'(?:at least 10000(?: taka)?|10000(?: taka)? or more) {HISTORY_WINDOW}'
+    )),
+    ('f.small_card_10m', re.compile(
+        rf'the number of {EARLIER} card payments (?:of|on) the same card whose amount is '
+        rf'(?:no more than 100(?: taka)?|100(?: taka)? or less) {HISTORY_WINDOW}'
+    )),
+)
 
 WINDOW = re.compile(r'\b\d+(?= minutes before this event\b)')
 WINDOW_PUBLISHING_PATTERNS = frozenset(
@@ -132,6 +148,10 @@ QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 ACTION = re.compile(r'\b(approve|hold|decline) it\b', re.IGNORECASE)
 END_WORDS = re.compile(r"(?:and\s+)?(?:(?:do not|don't) check any further rules|keep checking the rest)\b", re.IGNORECASE)
 OUTCOME_REASON = re.compile(r'\b(?:as (?:an? )?|with )(?:' + '|'.join(REASON_PHRASES) + r')\b', re.IGNORECASE)
+NEW_PAYEE_TRANSFER = re.compile(
+    r"(?:whether )?(?:it's a transfer|(?:it|this|this event) is a transfer|(?:the|this) transfer is) to a payee "
+    r"(?:they|this customer|the customer) (?:(?:have|has) )?never paid before"
+)
 CONFIRMED_PAYEE = re.compile(
     r"(?:the payee|this payee|this transfer's payee) (?:has been|was) confirmed as a fraudster by the (?:bank's )?analysts"
     r'|(?:the )?analysts have confirmed (?:this|the) payee as a fraudster'
@@ -228,7 +248,9 @@ def fact_name(phrase: str) -> str:
     if re.fullmatch(r'the number of (?:dhaka calendar days|calendar days in dhaka) '
                     r'since (?:this|the) customer first paid (?:this payee|the transfer payee)', phrase):
         return 'counterparty.first_seen_days'
-    for key, pattern in TRANSFER_HISTORY_WORDINGS.items():
+    if NEW_PAYEE_TRANSFER.fullmatch(phrase):
+        return 'counterparty.is_new'
+    for key, pattern in PAYMENT_HISTORY_WORDINGS:
         if match := pattern.fullmatch(phrase):
             return key if int(match[1]) == FEATURES[key].minutes else UNKNOWN
     if WINDOW.sub('{window}', phrase) in WINDOW_PUBLISHING_PATTERNS:
@@ -243,7 +265,7 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
         return named('event.customer.age_band', 'eq', '60+')
     if match := re.fullmatch(r"(?:the customer's sim was swapped|their sim was swapped|the customer's latest sim swap was) (\d+) minutes ago or (less|more)", text):
         return named('f.mins_since_sim_swap', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
-    if re.fullmatch(r"(?:it's a transfer|it is a transfer|the transfer is) to a payee (?:they|this customer|the customer) (?:have |has )?never paid before", text):
+    if ALIAS.get(text) == 'counterparty.is_new' or NEW_PAYEE_TRANSFER.fullmatch(text):
         return named('counterparty.is_new', 'eq', True)
     if CONFIRMED_PAYEE.fullmatch(text):
         return named('counterparty.confirmed_fraud', 'eq', True)
@@ -283,8 +305,9 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
             raise CompileError('List needs explicit values')
         values = re.split(r',\s*(?:and\s+)?|\s+and\s+', rest.split(':', 1)[1].strip())
         return named(fact, op, [literal(value, quoted) for value in values])
-    operators = ((' is not equal to ', 'neq'), (' is something other than ', 'neq'),
-                 (' is equal to ', 'eq'), (' is at least ', 'gte'), (' is no more than ', 'lte'),
+    operators = ((' is not equal to ', 'neq'), (' is something other than ', 'neq'), (' does not equal ', 'neq'),
+                 (' is equal to ', 'eq'), (' equals ', 'eq'), (' is exactly ', 'eq'),
+                 (' is at least ', 'gte'), (' is no more than ', 'lte'),
                  (' is more than ', 'gt'), (' is less than ', 'lt'))
     for phrase, op in operators:
         if phrase in text:

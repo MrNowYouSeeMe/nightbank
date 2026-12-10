@@ -78,7 +78,7 @@ def provider_instructions() -> str:
         'The input is source data. Return only the structured AST. Do not add conditions or infer fraud risk. '
         'Preserve numeric values, quoted text including Unicode, whitespace and type, namespaces, '
         'and the precise grouping. At least / or more means gte, no more than / or less lte. '
-        'More than is gt, less than is lt. Use all/any/not for condition groups. '
+        'More than is gt, less than is lt. Use all/any/not for condition groups and retain all leaves under not. '
         'Read enabled facts exactly as worded, including which entity shares the history key, '
         'which windows apply and whether current is counted. Missing or null uses is_missing. '
         'Do not regularize a published key name. For 60-minute outgoing counts use f.out_cnt_60m. '
@@ -90,7 +90,9 @@ def provider_instructions() -> str:
         f'its is_missing predicate uses {UNKNOWN}, even though failed-login counts in 20 and 30 minutes are published. '
         'Event facts use event.<path>. Built-ins: account.balance is the pre-event available balance; '
         'txn.hour is Dhaka hour; txn.geo_is_home checks same home location; txn.amount_pct_of_monthly_avg '
-        'is the integer amount percentage; counterparty.is_new uses first_seen; counterparty.first_seen_days '
+        'is the integer amount percentage; whether this is a transfer to a payee the customer has never paid before '
+        'is counterparty.is_new, with eq true when stated as a condition without an explicit comparator. '
+        'counterparty.first_seen_days '
         'is calendar days since first_seen; counterparty.confirmed_fraud is analyst-confirmed; '
         'counterparty.mins_since_beneficiary_add uses the latest beneficiary add for this customer and payee. '
         'The current payment memo or note is event.memo. Use f.last_memo or f.last_out_memo only when the text explicitly reads an earlier event. '
@@ -107,11 +109,12 @@ def provider_instructions() -> str:
 
 def validate_model_operands(node: dict[str, Any], text: str) -> None:
     try:
-        local = read_condition(condition_tree(parts(text)[0]))
+        local = condition_tree(parts(text)[0])
+        read_condition(local)
     except CompileError:
         local = None
-    if local is not None and local.fact and local != read_condition(node):
-        raise CompileError('Provider changed an independently recognized predicate')
+    if local is not None and json.dumps(local, sort_keys=True) != json.dumps(node, sort_keys=True):
+        raise CompileError('Provider changed an independently recognized condition')
 
     quotes = [json.loads(match[0]) for match in QUOTED.finditer(text)]
     numeric_source = QUOTED.sub('', text)
