@@ -20,6 +20,7 @@ ALIAS = {
     'whether the payee is new': 'counterparty.is_new',
     'the hour on the dhaka clock': 'txn.hour',
     'the hour of this event on the dhaka clock': 'txn.hour',
+    'the hour on the dhaka clock when the event happened': 'txn.hour',
     'the available balance of this account immediately before the event': 'account.balance',
     "whether the event location is exactly the customer's home location": 'txn.geo_is_home',
     "the amount as a whole-number percentage of the customer's average monthly outgoing amount": 'txn.amount_pct_of_monthly_avg',
@@ -43,12 +44,14 @@ ALIAS = {
     'the memo of the latest earlier transfer from the same account': 'f.last_memo',
     'the memo of the latest earlier transfer or mfs cash-out from the same account': 'f.last_out_memo',
     "the method of this customer's latest password reset": 'f.last_reset_method',
+    'the method of the latest earlier password reset of this customer': 'f.last_reset_method',
     "the full minutes since this customer's latest device change": 'f.mins_since_device_change',
     "the full minutes since this customer's latest failed login": 'f.mins_since_fail',
     "the full minutes since this customer's latest successful login": 'f.mins_since_login',
     f'the full minutes since the latest of the {OUT} from the same account': 'f.mins_since_out',
     "the full minutes since this customer's latest password reset": 'f.mins_since_reset',
     "the full minutes since this customer's latest sim swap": 'f.mins_since_sim_swap',
+    'the whole minutes since the most recent sim swap of this customer': 'f.mins_since_sim_swap',
     "the new device of this customer's latest device change": 'f.new_device',
     'the sum of amounts of earlier transfers from the same account to payees the customer had never paid before, in the 90 minutes before this event': 'f.out_new_sum_90m',
     f'the sum of amounts of {OUT} from the same account in the 30 minutes before this event' + INCLUDE: 'f.out_sum_30m_inc',
@@ -73,7 +76,7 @@ WORDINGS = {
     'event.rail': ('the transfer rail', 'the rail of the transfer', 'the payment rail used'),
     'event.memo': ('the memo', 'the payment memo', 'the note written by the customer'),
     'event.counterparty.account_id': ("the payee's account identifier", "the payee's account ID",
-                                      'the payee account identifier', 'the payee account id',
+                                      'the payee account', 'the payee account identifier', 'the payee account id',
                                       'the receiving account identifier'),
     'event.counterparty.bank': ("the payee's bank", 'the payee bank', "the payee's bank name",
                                 'the bank of the payee', 'the bank of this payee', 'the receiving bank'),
@@ -141,8 +144,9 @@ PAYMENT_HISTORY_WORDINGS = (
         rf'(?:at least 10000(?: taka)?|10000(?: taka)? or more) {HISTORY_WINDOW}'
     )),
     ('f.small_card_10m', re.compile(
-        rf'the number of {EARLIER} card payments (?:of|on) the same card whose amount is '
-        rf'(?:no more than 100(?: taka)?|100(?: taka)? or less) {HISTORY_WINDOW}'
+        rf'the number of {EARLIER} card payments (?:of|on) the same card '
+        rf'(?:whose amount is|with (?:an? )?amount(?: of)?) '
+        rf'(?:(?:at most|no more than) 100(?: taka)?|100(?: taka)? or less) {HISTORY_WINDOW}'
     )),
 )
 
@@ -176,11 +180,11 @@ NEW_PAYEE_TRANSFER = re.compile(
     r"(?:they|this customer|the customer) (?:(?:(?:have|has) )?never|(?:have|has) not) paid before"
 )
 HOME_LOCATION = re.compile(
-    r"(?:whether )?the (?:event|payment|transaction) location (?:is exactly|exactly matches) "
-    r"(?:the|this) customer's home location"
+    r"(?:whether )?the (?:event|payment|transaction) (?:location|place) (?:is exactly|exactly matches) "
+    r"(?:the|this) customer(?:'s)? home (?:location|place)"
 )
 BENEFICIARY_MINUTES = re.compile(
-    r"the (?:number of )?(?:full )?minutes since (?:the|this) customer (?:last|most recently) added "
+    r"the (?:number of )?(?:(?:full|whole) )?minutes since (?:the|this) customer (?:last|most recently) added "
     r"(?:this payee|this transfer's payee) as a beneficiary"
 )
 CONFIRMED_PAYEE = re.compile(
@@ -226,7 +230,9 @@ def parts(text: str) -> tuple[str, str, str, bool, bool]:
         boundary = re.search(r'\b(?:when|if)\s+', after_action, re.IGNORECASE)
         if boundary is None:
             raise CompileError('Missing condition')
-        condition = text[action.end() + boundary.end():stop.start()].strip(' .;,')
+        start = action.end() + boundary.end()
+        end = stop.start() if stop.start() >= start else len(text)
+        condition = text[start:end].strip(' .;,')
         condition = re.sub(r'\.?\s*once (?:that|it) matches[,\s]*$', '', condition, flags=re.IGNORECASE).strip(' .;,')
     return condition, decision, reasons[0], freeze, 'keep checking' not in stop[0].lower()
 
@@ -256,7 +262,8 @@ def literal(text: str, quoted: tuple[str, ...]) -> Any:
 
 
 def fact_name(phrase: str) -> str:
-    if re.fullmatch(r"the (?:(?:payment|transaction|transfer) memo|customer's note)(?:'s (?:complete|full|exact) (?:text|contents))?", phrase):
+    if re.fullmatch(r"the (?:(?:payment|transaction|transfer|customer) memo|customer's note)"
+                    r"(?:'s (?:complete|full|exact) (?:text|contents))?", phrase):
         return 'event.memo'
     phrase = re.sub(r'\b(?:in|during) the (?:last|past|preceding|previous) (\d+) minutes(?: before this (?:one|event|transfer|transaction|payment))?\b',
                     r'in the \1 minutes before this event', phrase)
@@ -264,6 +271,11 @@ def fact_name(phrase: str) -> str:
     if phrase.startswith('the number of '):
         phrase = phrase.replace('from this account', 'from the same account')
         phrase = re.sub(r'failed login attempts\b', 'failed logins', phrase)
+        phrase = re.sub(r'failed logins of this customer\b', 'failed logins by this customer', phrase)
+        phrase = re.sub(rf'^the number of {EARLIER} {re.escape(OUT)} {SAME_ACCOUNT}\b',
+                        f'the number of {OUT} from the same account', phrase)
+        phrase = re.sub(r'^the number of distinct sending accounts among (earlier )?transfers to the same payee account\b',
+                        r'the number of distinct sending accounts for \1transfers to this payee account', phrase)
         phrase = re.sub(r'\bcard payments (?:made with|on) this card\b', 'card payments on the same card', phrase)
         phrase = re.sub(r'^the number of (?:previous |earlier )?card payments ', 'the number of earlier card payments ', phrase)
     if match := re.fullmatch(r'the number of distinct accounts that sent transfers to this payee account in the (\d+) minutes before this event, (including|excluding) this (?:transfer|event)', phrase):

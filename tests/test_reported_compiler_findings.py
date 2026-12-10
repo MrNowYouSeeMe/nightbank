@@ -725,6 +725,55 @@ def test_card_max_paraphrase_keeps_window_and_current_inclusion(window, directio
     assert condition_tree(text) == {'fact': key, 'op': 'is_missing', 'value': None}
 
 
+@pytest.mark.parametrize('outcome_first', (
+    "Hold it as card testing, and don't check any further rules. Do this if {condition}.",
+    "Hold it as card testing when {condition}, and don't check any further rules.",
+))
+def test_outcome_first_keeps_nested_scope_and_quoted_literals(outcome_first):
+    condition = ('any one of these: (all of these: (the customer memo contains any of these, ignoring case: "ঋণ"); '
+                 '(it is not the case that (the payee bank is equal to "City Bank"))); '
+                 '(all of these: (it is not the case that (the customer memo contains any of these, ignoring case: "ঋণ")); '
+                 '(the payee name is equal to "  RÁKIB  "))')
+    parsed, *outcome = parts(outcome_first.format(condition=condition))
+    assert outcome == ['HOLD', 'CARD_TESTING', False, True]
+    memo = {'fact': 'event.memo', 'op': 'contains_any', 'value': ['ঋণ']}
+    bank = {'fact': 'event.counterparty.bank', 'op': 'eq', 'value': 'City Bank'}
+    name = {'fact': 'event.counterparty.name', 'op': 'eq', 'value': '  RÁKIB  '}
+    assert condition_tree(parsed) == {'any': [
+        {'all': [memo, {'not': bank}]},
+        {'all': [{'not': memo}, name]},
+    ]}
+
+
+@pytest.mark.parametrize(('phrase', 'fact', 'value'), [
+    ('the hour on the Dhaka clock when the event happened', 'txn.hour', 0),
+    (
+        ('the number of earlier outgoing payments (transfers, MFS cash-outs, card payments or bill payments) '
+        'of this account during the last 20 minutes'),
+        'f.out_count_20m', 2,
+    ),
+    ('the whole minutes since the most recent SIM swap of this customer', 'f.mins_since_sim_swap', 2),
+    ('the method of the latest earlier password reset of this customer', 'f.last_reset_method', 'CALL_CENTER'),
+    ('the number of earlier failed logins of this customer in the 25 minutes before this event', 'f.failed_25m', 1),
+    (
+        ('the number of distinct sending accounts among transfers to the same payee account in the past 30 '
+        'minutes, including this event if it qualifies'),
+        'f.cp_senders_30m', 2,
+    ),
+    (
+        ('the number of earlier card payments of the same card with amount at most 100 '
+        'in the 10 minutes before this event'),
+        'f.small_card_10m', 1,
+    ),
+    ('whether the event place exactly matches the customer home place', 'txn.geo_is_home', True),
+    ('the payee account', 'event.counterparty.account_id', 'X-2'),
+])
+def test_published_fact_paraphrases_keep_exact_keys_and_operands(phrase, fact, value):
+    assert condition_tree(f'{phrase} is equal to {json.dumps(value)}') == {
+        'fact': fact, 'op': 'eq', 'value': value,
+    }
+
+
 def test_zero_hold_capacity_downshifts_to_approve(target):
     holding = rule('If the amount is at least 1 Taka, hold it for the analysts as mule activity and keep checking the rest.')
     night = fresh('zero-capacity', opening=100, cap=0, initial=rules(holding))
