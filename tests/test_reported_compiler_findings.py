@@ -223,6 +223,33 @@ def test_current_memo_and_card_entry_are_not_historical_memo_or_reset_method(exp
     assert condition_tree(expression) == {'fact': fact, 'op': 'eq', 'value': value}
 
 
+@pytest.mark.parametrize(('minutes', 'fact'), [
+    (20, 'f.failed_logins_20m'), (25, 'f.failed_25m'), (30, 'f.failed_logins_30m'),
+    (45, 'f.failed_logins_45m'), (60, 'f.failed_logins_60m'), (17, '__unknown_fact__'),
+])
+def test_failed_login_count_predicate_uses_published_window_key(minutes, fact):
+    for wording in (
+        f'the customer has failed to log in 2 or more times in the {minutes} minutes before this event',
+        f'this customer has failed to log in at least 2 times in the last {minutes} minutes',
+    ):
+        assert condition_tree(wording) == {'fact': fact, 'op': 'gte', 'value': 2}
+
+
+def test_failed_25m_predicate_locally_matches_exact_boundary(target):
+    source = ('If the customer has failed to log in 2 or more times in the 25 minutes before this event, '
+              'hold it for the analysts as an account takeover and keep checking the rest.')
+    night = fresh('failed-25m-predicate', opening=100, initial=rules(rule(source)))
+    assert send(target, night.rows[0]['event']) == ACK
+    for before, succeeded, account in ((1501, False, 'A-1'), (1500, False, 'A-1'), (120, True, 'A-1'),
+                                        (80, False, 'A-2'), (60, False, 'A-1')):
+        assert send(target, night.make('LOGIN', at=T - timedelta(seconds=before), account=account,
+                                       success=succeeded)) == ACK
+    matched = send(target, night.make('TRANSFER', at=T, amount=30))
+    assert (matched['decision'], matched['facts'], matched['balance_after']) == ('HOLD', {'f.failed_25m': 2}, 70)
+    missed = send(target, night.make('TRANSFER', at=T + timedelta(seconds=1), amount=10))
+    assert (missed['decision'], missed['facts'], missed['balance_after']) == ('APPROVE', {'f.failed_25m': 1}, 60)
+
+
 def test_zero_hold_capacity_downshifts_to_approve(target):
     holding = rule('If the amount is at least 1 Taka, hold it for the analysts as mule activity and keep checking the rest.')
     night = fresh('zero-capacity', opening=100, cap=0, initial=rules(holding))

@@ -2,11 +2,15 @@ import json
 import re
 from typing import Any
 
-from .facts import FEATURES, UNKNOWN
+from .facts import CUSTOMER, FEATURES, UNKNOWN
 from .rules import CompileError
 
 OUT = 'outgoing payments (transfers, mfs cash-outs, card payments or bill payments)'
 INCLUDE = ', including this event if it qualifies'
+FAILED_LOGIN_WINDOWS = {
+    spec.minutes: key for key, spec in FEATURES.items()
+    if spec.key == CUSTOMER and spec.op == 'count' and spec.condition == 'failed' and spec.minutes is not None
+}
 ALIAS = {
     'the amount': 'event.amount', 'the memo': 'event.memo',
     'whether the payee is new': 'counterparty.is_new',
@@ -32,7 +36,6 @@ ALIAS = {
     'the number of earlier failed logins on the same device in the 30 minutes before this event': 'f.dev_fail_30m',
     'the number of distinct customers with earlier logins or transfers on the same device in the 60 minutes before this event': 'f.dev_people_60m',
     'the number of distinct devices used for earlier logins by this customer in the 60 minutes before this event': 'f.devices_60m',
-    'the number of earlier failed logins by this customer in the 25 minutes before this event': 'f.failed_25m',
     'the memo of the latest earlier transfer from the same account': 'f.last_memo',
     'the memo of the latest earlier transfer or mfs cash-out from the same account': 'f.last_out_memo',
     "the method of this customer's latest password reset": 'f.last_reset_method',
@@ -92,8 +95,9 @@ for name, minutes in (('f.cp_senders_30m', 30), ('f.senders_15m', 15), ('f.sende
     ALIAS[f'the number of distinct sending accounts for transfers to this payee account in the {minutes} minutes before this event' + INCLUDE] = name
 for name, minutes in (('f.card_30m', 30), ('f.card_cnt_5m', 5), ('f.card_count_10m', 10), ('f.card_txn_15m', 15)):
     ALIAS[f'the number of earlier card payments on the same card in the {minutes} minutes before this event'] = name
-for minutes in (20, 30, 45, 60):
-    ALIAS[f'the number of failed logins by this customer in the {minutes} minutes before this event'] = f'f.failed_logins_{minutes}m'
+for minutes, key in FAILED_LOGIN_WINDOWS.items():
+    for qualifier in ('', 'earlier '):
+        ALIAS[f'the number of {qualifier}failed logins by this customer in the {minutes} minutes before this event'] = key
 for minutes in (10, 15, 20, 25, 30, 60):
     ALIAS[f'the number of {OUT} from the same account in the {minutes} minutes before this event'] = (
         'f.out_cnt_60m' if minutes == 60 else f'f.out_count_{minutes}m')
@@ -198,8 +202,6 @@ def fact_name(phrase: str) -> str:
         phrase = re.sub(r'failed login attempts\b', 'failed logins', phrase)
         phrase = re.sub(r'\bcard payments (?:made with|on) this card\b', 'card payments on the same card', phrase)
         phrase = re.sub(r'^the number of (?:previous |earlier )?card payments ', 'the number of earlier card payments ', phrase)
-        if phrase == 'the number of failed logins by this customer in the 25 minutes before this event':
-            phrase = phrase.replace('number of failed', 'number of earlier failed', 1)
     if match := re.fullmatch(r'the number of distinct accounts that sent transfers to this payee account in the (\d+) minutes before this event, (including|excluding) this (?:transfer|event)', phrase):
         minutes, inclusion = match.groups()
         if inclusion == 'including':
@@ -233,9 +235,12 @@ def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
             return named('event.type', 'eq', name)
     if match := re.fullmatch(r'(?:the transfer was |it was )?sent by (npsb|beftn|rtgs|internal)', text):
         return named('event.rail', 'eq', match[1].upper())
-    if match := re.fullmatch(r'the customer has failed to log in (\d+) or more times in the (\d+) minutes before this event', text):
-        key = f'f.failed_logins_{match[2]}m'
-        return named(key if key in FEATURES else UNKNOWN, 'gte', int(match[1]))
+    if match := re.fullmatch(
+        r'(?:the|this) customer has failed to log in (?:(\d+) or more|at least (\d+)) times? in the '
+        r'(?:(\d+) minutes before this (?:event|one)|(?:last|past|preceding|previous) (\d+) minutes)', text,
+    ):
+        window = int(match[3] or match[4])
+        return named(FAILED_LOGIN_WINDOWS.get(window, UNKNOWN), 'gte', int(match[1] or match[2]))
     if match := re.fullmatch(r'(?:the account has already sent (\d+) or more|this account already made at least (\d+)) outgoing payments? \([^()]+\) in the (\d+) minutes before this one', text):
         key = 'f.out_cnt_60m' if match[3] == '60' else f'f.out_count_{match[3]}m'
         return named(key if key in FEATURES else UNKNOWN, 'gte', int(match[1] or match[2]))
