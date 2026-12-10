@@ -162,7 +162,7 @@
    "event": {
     "session_id": "TEST-replay-after-rules-and-balance-change",
     "seq": 2,
-    "received_at": "2026-12-10T22:30:01+06:00",
+    "received_at": "2026-12-10T22:30:04+06:00",
     "ts": "2026-12-10T22:30:01+06:00",
     "type": "TRANSFER",
     "rail": "NPSB",
@@ -204,7 +204,7 @@
    "event": {
     "session_id": "TEST-replay-after-rules-and-balance-change",
     "seq": 2,
-    "received_at": "2026-12-10T22:30:01+06:00",
+    "received_at": "2026-12-10T22:30:04+06:00",
     "ts": "2026-12-10T22:30:01+06:00",
     "type": "TRANSFER",
     "rail": "NPSB",

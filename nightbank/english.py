@@ -108,10 +108,14 @@ for minutes in (15, 30, 60, 90):
 HISTORY_WINDOW = r'in the (\d+) minutes before this event'
 SAME_ACCOUNT = r'(?:of|from) (?:the same|this) account'
 EARLIER = r'(?:earlier|previous)'
-NEW_PAYEE_SUM = rf'the sum of (?:the )?(?:amounts of {EARLIER} transfers|{EARLIER} transfer amounts) {SAME_ACCOUNT}'
+NEW_PAYEE_SUM = (
+    rf'the (?:(?:sum|total) of (?:the )?(?:amounts of {EARLIER} transfers|{EARLIER} transfer amounts)'
+    rf'|total amount of {EARLIER} transfers) {SAME_ACCOUNT}'
+)
 NEW_HISTORICAL_PAYEE = (
-    r'to payees (?:whose first[ -]paid date is (?:missing or null|null or missing|missing|null)'
-    r'|(?:the|this) customer (?:has|had) never paid before)'
+    r'to (?:new payees|payees (?:whose (?:first[ -]paid date|first payment date|date of first payment) '
+    r'(?:is|was) (?:missing or null|null or missing|missing|null)'
+    r'|(?:the|this) customer (?:has|had) (?:never|not) paid before))'
 )
 PAYMENT_HISTORY_WORDINGS = (
     ('f.out_new_sum_90m', re.compile(rf'{NEW_PAYEE_SUM} {NEW_HISTORICAL_PAYEE},? {HISTORY_WINDOW}')),
@@ -150,7 +154,7 @@ END_WORDS = re.compile(r"(?:and\s+)?(?:(?:do not|don't) check any further rules|
 OUTCOME_REASON = re.compile(r'\b(?:as (?:an? )?|with )(?:' + '|'.join(REASON_PHRASES) + r')\b', re.IGNORECASE)
 NEW_PAYEE_TRANSFER = re.compile(
     r"(?:whether )?(?:it's a transfer|(?:it|this|this event) is a transfer|(?:the|this) transfer is) to a payee "
-    r"(?:they|this customer|the customer) (?:(?:have|has) )?never paid before"
+    r"(?:they|this customer|the customer) (?:(?:(?:have|has) )?never|(?:have|has) not) paid before"
 )
 CONFIRMED_PAYEE = re.compile(
     r"(?:the payee|this payee|this transfer's payee) (?:has been|was) confirmed as a fraudster by the (?:bank's )?analysts"
@@ -373,10 +377,35 @@ def condition_tree(text: str) -> dict[str, Any]:
     return grouped(normalized, tuple(quoted), 0)
 
 
+def unwrap_parentheses(text: str) -> str:
+    if not (text.startswith('(') and text.endswith(')')):
+        return text
+    opens: list[int] = []
+    closes: dict[int, int] = {}
+    for match in re.finditer(r'[()]', text):
+        if match[0] == '(':
+            opens.append(match.start())
+        elif opens:
+            closes[opens.pop()] = match.end()
+        else:
+            return text
+    if opens:
+        return text
+    start, end = 0, len(text)
+    while closes.get(start) == end:
+        start += 1
+        end -= 1
+        while start < end and text[start] == ' ':
+            start += 1
+        while start < end and text[end - 1] == ' ':
+            end -= 1
+    return text[start:end]
+
+
 def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
     if depth > 5 or not text:
         raise CompileError('Invalid local condition depth')
-    text = text.strip(' ,.')
+    text = unwrap_parentheses(text.strip(' ,.'))
     negation = 'it is not the case that '
     if text.startswith(negation):
         return {'not': grouped(text[len(negation):], quoted, depth + 1)}
@@ -392,9 +421,11 @@ def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
     ):
         if text.startswith(prefix):
             rest = text[len(prefix):]
-            # A qualifier can contain a comma without starting a new predicate.
+            # Qualifiers and literal lists can contain commas inside a predicate.
             separator = (r';\s*' if ';' in rest else
-                         r',(?!\s*(?:including|excluding) this\b)\s*(?:(?:and|or)\s+)?')
+                         r',(?!\s*(?:(?:including|excluding) this\b|ignoring case:|'
+                         r'(?:and\s+)?(?:@q\d+@|-?\d+|true|false|null)(?=\s*(?:,|$))))'
+                         r'\s*(?:(?:and|or)\s+)?')
             pieces = split_top(rest, separator)
             if len(pieces) < 2 or (count is not None and len(pieces) != count):
                 raise CompileError('Local parser requires explicit spoken-list boundaries')

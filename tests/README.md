@@ -36,6 +36,6 @@ Generated JSON আবার তৈরি করতে `python -B .\generate_fixt
 
 ## যেসব outcome organizer-এর clarification চায়
 
-Official PDFs evaluation order ও stop behavior বলে। Conflicting matching decisions থেকে final decision বাছা, repeated reason list, একসঙ্গে একাধিক gap skip করার policy এবং ignored field বদলালে payload identity কী হবে, সেগুলোর নির্দিষ্ট oracle ZIP-এ নেই। এসব ক্ষেত্রে exact grader outcomes দাবি করা হয়নি। Single-gap, ordinary late arrival, exact duplicate ও changed known field-এর conflict fixture-এ আছে।
+Judge clarification অনুযায়ী mixed matches-এর precedence `DECLINE > HOLD > APPROVE`। Winning decision-এর ruleগুলোর reasons evaluation order-এ একবার করে রাখা হয়। Pending ও processed duplicate-এ `received_at` বদলালেও একই response পাওয়া যায়। Fixtures-এ single gap, late arrival, timestamp-only retry এবং changed amount-এর conflict আছে। একসঙ্গে একাধিক gap skip ও repeated winning reason-এর exact grader oracle ZIP-এ নেই।
 
 Primary references হল *Night Watch Problem Statement* §§5–8, 10 ও 14 এবং *Night Watch Rule Language* §§1–2।

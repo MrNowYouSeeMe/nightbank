@@ -144,12 +144,13 @@ def test_missing_truth_table(op, operand):
 
 
 @pytest.mark.parametrize(('first', 'second'), tuple(permutations(('APPROVE', 'HOLD', 'DECLINE'), 2)))
-def test_reducer_ordered_pairs_local_policy(first, second):
+def test_reducer_uses_only_reasons_from_the_winning_decision(first, second):
     condition = Condition('all')
     match = [Rule('A', first, 'MULE_ACTIVITY', False, False, condition),
              Rule('B', second, 'CARD_TESTING', False, False, condition)]
     expected = 'DECLINE' if 'DECLINE' in (first, second) else 'HOLD'
-    assert reduce_outcome(Ruleset('1', 'APPROVE', 'NONE'), match) == (expected, ['MULE_ACTIVITY', 'CARD_TESTING'])
+    reason = 'MULE_ACTIVITY' if first == expected else 'CARD_TESTING'
+    assert reduce_outcome(Ruleset('1', 'APPROVE', 'NONE'), match) == (expected, [reason])
 
 
 def test_explicit_nested_groups_do_not_flatten_at_inner_connectors():

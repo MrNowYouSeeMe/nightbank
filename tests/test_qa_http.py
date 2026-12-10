@@ -141,7 +141,8 @@ def test_gap_wait_applies_only_to_first_delivery(real_api):
         credit = client.post('/decide', json=top_up)
         assert (credit.status_code, credit.json()['balance_after']) == (200, 100)
         before = time.perf_counter()
-        duplicate = client.post('/decide', json=bill)
+        later_received_at = (night.ts + timedelta(seconds=1)).isoformat()
+        duplicate = client.post('/decide', json=bill | {'received_at': later_received_at})
         duplicate_elapsed = time.perf_counter() - before
         assert duplicate_elapsed < gap
         assert (duplicate.status_code, duplicate.content) == (first.status_code, first.content)

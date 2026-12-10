@@ -53,8 +53,11 @@ def test_cross_type_collision_preserves_processed_response_and_start_validation(
         for conflicting in (payment | {'seq': 1}, start | {'seq': 2}):
             result = client.post('/decide', json=conflicting)
             assert (result.status_code, result.json()) == (409, {'error': 'PAYLOAD_MISMATCH'})
-        assert client.post('/decide', json=start).content == start_reply.content
-        assert client.post('/decide', json=payment).content == payment_reply.content
+        redelivered_at = (night.ts + timedelta(seconds=30)).isoformat()
+        start_retry = client.post('/decide', json=start | {'received_at': redelivered_at})
+        payment_retry = client.post('/decide', json=payment | {'received_at': redelivered_at})
+        assert (start_retry.status_code, start_retry.content) == (200, start_reply.content)
+        assert (payment_retry.status_code, payment_retry.content) == (200, payment_reply.content)
         wrong_slot = client.post('/decide', json=start | {'seq': 3})
         assert (wrong_slot.status_code, wrong_slot.json()) == (400, {'error': 'INVALID_FIELD'})
         assert client.post('/decide', json=night.make('TRANSFER', amount=10)).json()['balance_after'] == 80
@@ -66,6 +69,29 @@ def test_cross_type_collision_preserves_processed_response_and_start_validation(
         invalid_start = client.post('/decide', json=unknown_start | {'seq': 2})
         assert (invalid_start.status_code, invalid_start.json()) == (400, {'error': 'INVALID_FIELD'})
         assert client.post('/decide', json=unknown_start).status_code == 200
+
+
+@pytest.mark.parametrize(('kind', 'fields'), [
+    ('TRANSFER', {}), ('SALARY_CREDIT', {}), ('BILL_PAY', {}), ('LOGIN', {}),
+    ('RULES_UPDATE', {'rules': rules(decision='DECLINE', reason='CARD_TESTING')}),
+])
+def test_timestamp_only_retry_replays_each_reported_event_type(kind, fields):
+    night = Night(f'received-at-retry-{kind}', opening=100)
+    with TestClient(create_app(Compiler(enable_openai=False))) as client:
+        assert client.post('/decide', json=night.rows[0]['event']).status_code == 200
+        event = night.make(kind, **fields)
+        original = client.post('/decide', json=event)
+        assert original.status_code == 200
+        retry = event | {'received_at': (night.ts + timedelta(seconds=10)).isoformat()}
+        result = client.post('/decide', json=retry)
+        assert (result.status_code, result.content) == (200, original.content)
+        changed = client.post('/decide', json=retry | {'ts': retry['received_at']})
+        assert (changed.status_code, changed.json()) == (409, {'error': 'PAYLOAD_MISMATCH'})
+        invalid = client.post('/decide', json=retry | {'received_at': 'invalid'})
+        assert (invalid.status_code, invalid.json()) == (400, {'error': 'INVALID_FIELD'})
+        next_payment = client.post('/decide', json=night.make('TRANSFER'))
+        expected = {'TRANSFER': 80, 'SALARY_CREDIT': 100, 'BILL_PAY': 80, 'LOGIN': 90, 'RULES_UPDATE': 100}
+        assert next_payment.json()['balance_after'] == expected[kind]
 
 
 def test_pending_start_reports_cross_type_collision_without_activating_session():
@@ -112,8 +138,9 @@ def test_cancelling_waiter_preserves_pending_duplicate():
         sessions = Sessions(Compiler(enable_openai=False))
         try:
             await submit(sessions, night.rows[0]['event'])
+            retry = later | {'received_at': (night.ts + timedelta(seconds=30)).isoformat()}
             first = asyncio.create_task(submit(sessions, later))
-            surviving = asyncio.create_task(submit(sessions, later))
+            surviving = asyncio.create_task(submit(sessions, retry))
             await asyncio.sleep(0)
             first.cancel()
             await asyncio.gather(first, return_exceptions=True)
@@ -121,6 +148,7 @@ def test_cancelling_waiter_preserves_pending_duplicate():
             original = await surviving
             assert body(original)['balance_after'] == 70
             assert await submit(sessions, later) == original
+            assert await submit(sessions, retry) == original
         finally:
             await sessions.close()
 

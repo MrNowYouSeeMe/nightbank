@@ -71,6 +71,11 @@ def json_equal(actual, expected):
     return actual == expected
 
 
+def payload_fingerprint(event):
+    return json.dumps({key: value for key, value in event.items() if key != 'received_at'},
+                      sort_keys=True, ensure_ascii=False)
+
+
 def compare(status, actual, expected):
     assert status == expected['status'], f'HTTP {status}, expected {expected["status"]}: {actual!r}'
     body = expected['body']
@@ -164,7 +169,7 @@ def replay(base, fixture, token, late_wait=4.1):
             try:
                 compare(status, body, row)
                 if status in (200, 422):
-                    fingerprint = json.dumps(event, sort_keys=True, ensure_ascii=False)
+                    fingerprint = payload_fingerprint(event)
                     if fingerprint in first:
                         assert json_equal(body, first[fingerprint]), 'duplicate must return the first actual response'
                     first[fingerprint] = body

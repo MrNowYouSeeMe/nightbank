@@ -112,9 +112,8 @@ SEVERITY = {'APPROVE': 0, 'HOLD': 1, 'DECLINE': 2}
 
 
 def reduce_outcome(ruleset: Ruleset, matched: list[Rule]) -> tuple[str, list[str]]:
-    """Local policy for the unspecified conflicting-match case (see README)."""
     if not matched:
         return ruleset.default_decision, [ruleset.default_reason]
     decision = max((rule.decision for rule in matched), key=SEVERITY.__getitem__)
-    reasons = list(dict.fromkeys(rule.reason for rule in matched))
+    reasons = list(dict.fromkeys(rule.reason for rule in matched if rule.decision == decision))
     return decision, reasons

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from feature_fixtures import FEATURES
 from night_fixture import ACK, FIXTURES, IN, OUT
-from replay import BUILT_INS, compare, delivery_groups, json_equal
+from replay import BUILT_INS, compare, delivery_groups, json_equal, payload_fingerprint
 
 TOP_FIELDS = {'night', 'path', 'waves', 'saved_reference', 'saved_if_answered', 'night_taka', 'deliveries'}
 ENVELOPE = {'session_id', 'seq', 'type', 'ts', 'received_at'}
@@ -100,7 +100,8 @@ def verify_arrivals(fixture):
             if status != 200:
                 assert set(body) == {'error'} and body['error'] in KNOWN_ERRORS[status]
                 if body['error'] == 'PAYLOAD_MISMATCH':
-                    assert event['seq'] in accepted and not json_equal(event, accepted[event['seq']]['event'])
+                    assert event['seq'] in accepted
+                    assert payload_fingerprint(event) != payload_fingerprint(accepted[event['seq']]['event'])
                 if body['error'] == 'STALE_SEQ':
                     assert event['seq'] < previous_max and event['seq'] not in accepted
                 if status != 422:
@@ -113,7 +114,8 @@ def verify_arrivals(fixture):
             seq = event['seq']
             if seq in accepted:
                 original = accepted[seq]
-                assert json_equal(event, original['event']) and json_equal(body, original['body'])
+                assert payload_fingerprint(event) == payload_fingerprint(original['event'])
+                assert status == original['status'] and json_equal(body, original['body'])
             else:
                 accepted[seq] = row
         previous_max = max(accepted, default=0)

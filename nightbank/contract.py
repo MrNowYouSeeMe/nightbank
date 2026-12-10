@@ -204,5 +204,6 @@ def read_event(raw: bytes) -> Event:
         data['config'] = start_config(require(obj, 'config', dict))
     elif kind == 'RULES_UPDATE':
         data['rules'] = ruleset(require(obj, 'rules', dict))
-    fingerprint = json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(',', ':'))
+    payload = {key: value for key, value in obj.items() if key != 'received_at'}
+    fingerprint = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(',', ':'))
     return Event(session, seq, kind, ts, data, fingerprint)

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import time
 from datetime import datetime, timedelta
@@ -526,6 +527,85 @@ def test_provider_cannot_drop_negated_history_or_change_boolean_type():
         ]}, source)
 
 
+@pytest.mark.parametrize(('support_kind', 'support_fields', 'subject', 'value', 'key'), [
+    ('BENEFICIARY_ADD', {}, 'the full minutes since this customer last added this payee as a beneficiary',
+     5, 'counterparty.mins_since_beneficiary_add'),
+    ('SIM_SWAP', {}, "the full minutes since this customer's latest sim swap", 5, 'f.mins_since_sim_swap'),
+    ('LOGIN', {'success': True}, "the full minutes since this customer's latest successful login",
+     5, 'f.mins_since_login'),
+    ('PASSWORD_RESET', {'method': 'CALL_CENTER'}, "the method of this customer's latest password reset",
+     'CALL_CENTER', 'f.last_reset_method'),
+    ('MFS_CASHOUT', {'amount': 509}, 'the largest amount of earlier MFS cash-outs from this account in the past 45 minutes',
+     509, 'f.cash_max_45m'),
+])
+def test_history_sum_paraphrases_preserve_both_ruleset_updates(target, support_kind, support_fields, subject, value, key):
+    old_wording = ('the total amount of earlier transfers from this account in the past 90 minutes to payees '
+                   'whose first payment date was missing or null')
+    new_wording = ('the sum of earlier transfer amounts from the same account to new payees in the preceding '
+                   '90 minutes')
+    expected_support = json.dumps(value)
+    base_condition = f'{subject} equals {expected_support}'
+    positive = (f'If both ({base_condition}) and ({old_wording} equals 733), '
+                'hold it as mule activity and keep checking the rest.')
+    negative = (f'If both ({base_condition}) and it is not the case that ({new_wording} equals 764), '
+                'hold it as mule activity and keep checking the rest.')
+    night = fresh('paired-history-paraphrases', opening=800_000, initial=rules(version='V1'))
+    assert send(target, night.rows[0]['event']) == ACK
+    send(target, night.make(support_kind, at=T - timedelta(seconds=330), **support_fields))
+    send(target, night.make('TRANSFER', at=T - timedelta(seconds=300), amount=733))
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(positive, id='R-POS'), version='V1'))) == ACK
+    held = night.make('TRANSFER', at=T - timedelta(seconds=20), amount=31)
+    result = send(target, held)
+    assert (result['decision'], result['matched_rules'], result['facts']) == (
+        'HOLD', ['R-POS'], {key: value, 'f.out_new_sum_90m': 733})
+    assert send(target, night.make('RULES_UPDATE', rules=rules(rule(negative, id='R-NEG'), version='V1'))) == ACK
+    result = send(target, night.make('TRANSFER', at=T, amount=37))
+    assert (result['decision'], result['matched_rules'], result['facts']) == (
+        'APPROVE', [], {key: value, 'f.out_new_sum_90m': 764})
+    assert send(target, night.make('ANALYST_VERDICT', ref_seq=held['seq'], verdict='FRAUD')) == ACK
+    result = send(target, night.make('BILL_PAY', at=T + timedelta(minutes=2), amount=19))
+    later_value = None if support_kind == 'BENEFICIARY_ADD' else 7 if key.startswith('f.mins_since_') else value
+    later_decision, later_matches = ('HOLD', ['R-NEG']) if later_value == value else ('APPROVE', [])
+    assert (result['decision'], result['matched_rules'], result['facts'], result['balance_after']) == (
+        later_decision, later_matches, {key: later_value, 'f.out_new_sum_90m': 801},
+        799_211 - support_fields.get('amount', 0))
+
+
+@pytest.mark.parametrize(('other', 'false_fields', 'true_fields'), [
+    ('the amount equals 77', {'amount': 76}, {'amount': 77}),
+    ('the receiving account identifier equals "X-999"', {'account_id': 'X-771'}, {'account_id': 'X-999'}),
+    ('the memo contains any of these, ignoring case: "Cash", "টাকা"',
+     {'memo': 'regular'}, {'memo': 'return CASH'}),
+])
+def test_compound_priority_with_parenthesized_booleans(target, other, false_fields, true_fields):
+    new = 'whether this is a transfer to a payee this customer has not paid before'
+    both = (f"If both ({new}) and ({other}), decline it as an account takeover "
+            "and don't check any further rules.")
+    xor = (f'If either (all of these: {new}, and it is not the case that ({other})) or '
+           f'(all of these: it is not the case that ({new}), and {other}), '
+           'hold it as card testing and keep checking the rest.')
+    night = fresh('compound-paraphrases', opening=800_000, initial=rules(
+        rule(both, id='R-BOTH', priority=10), rule(xor, id='R-XOR', priority=20)))
+    assert send(target, night.rows[0]['event']) == ACK
+    balance = 800_000
+    for is_new, is_other, expected, reasons, matches in (
+        (False, False, 'APPROVE', ['NONE'], []),
+        (True, False, 'HOLD', ['CARD_TESTING'], ['R-XOR']),
+        (False, True, 'HOLD', ['CARD_TESTING'], ['R-XOR']),
+        (True, True, 'DECLINE', ['ACCOUNT_TAKEOVER'], ['R-BOTH']),
+    ):
+        fields = dict(true_fields if is_other else false_fields)
+        payee = fields.pop('account_id', 'X-771')
+        event = night.make('TRANSFER', **fields, counterparty={
+            'account_id': payee, 'first_seen': None if is_new else '2026-12-09',
+        })
+        if expected != 'DECLINE':
+            balance -= event['amount']
+        result = send(target, event)
+        assert (result['decision'], result['reason_codes'], result['matched_rules'], result['facts'],
+                result['balance_after']) == (expected, reasons, matches, {'counterparty.is_new': is_new}, balance)
+
+
 def test_zero_hold_capacity_downshifts_to_approve(target):
     holding = rule('If the amount is at least 1 Taka, hold it for the analysts as mule activity and keep checking the rest.')
     night = fresh('zero-capacity', opening=100, cap=0, initial=rules(holding))
@@ -552,10 +632,11 @@ def test_customer_profile_and_seq_time_strictness_do_not_consume_seq(target):
     assert send(target, payment)['balance_after'] == 90
 
 
-def test_mixed_none_reason_is_an_explicitly_undocumented_local_policy(target):
+def test_reason_codes_filter_by_winning_decision_before_deduplication(target):
     outcomes = (
-        ('M-APP', 'approve it with no fraud reason'), ('M-HLD1', 'hold it for the analysts as mule activity'),
-        ('M-DEC', 'decline it as mule activity'), ('M-HLD2', 'hold it for the analysts as card testing'),
+        ('M-APP', 'approve it with no fraud reason'), ('M-HLD', 'hold it for the analysts as card testing'),
+        ('M-DEC1', 'decline it as mule activity'), ('M-DEC2', 'decline it as card testing'),
+        ('M-DEC3', 'decline it as mule activity'),
     )
     entries = [rule(f'If the amount is more than 0 Taka, {outcome} and keep checking the rest.', id=id_, priority=index)
                for index, (id_, outcome) in enumerate(outcomes)]
@@ -564,5 +645,4 @@ def test_mixed_none_reason_is_an_explicitly_undocumented_local_policy(target):
     answer = send(target, night.make('TRANSFER'))
     assert answer['matched_rules'] == [id_ for id_, _ in outcomes]
     assert answer['decision'] == 'DECLINE'
-    # The handout does not settle filtering NONE from multiple matched reasons.
-    assert answer['reason_codes'] == ['NONE', 'MULE_ACTIVITY', 'CARD_TESTING']
+    assert answer['reason_codes'] == ['MULE_ACTIVITY', 'CARD_TESTING']

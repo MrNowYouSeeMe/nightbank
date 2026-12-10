@@ -32,8 +32,8 @@ Render Web Service-এ runtime Python, repo root, build `pip install -r requirem
 
 ## Implementation choices
 
-- Mixed rule outcomes-এর local policy `DECLINE > HOLD > APPROVE`। Reasons first evaluation order-এ distinct রাখা হয়। Official handout conflicting matches-এর reducer নির্দিষ্ট করেনি। `nightbank.rules.reduce_outcome`-এ policy আছে।
-- Duplicate identity পূর্ণ parsed JSON-এর sorted-key serialization। Business validation ও facts প্রতি event-type-এর published fields ব্যবহার করে। Ignored fields decision-কে প্রভাবিত করে না, তবে changed raw payload conflict হতে পারে। Duplicate object keys malformed।
+- Judge clarification অনুযায়ী matched decision-এর precedence `DECLINE > HOLD > APPROVE`। Winning decision-এর ruleগুলোর reasons evaluation order-এ একবার করে `reason_codes`-এ আসে। `matched_rules`-এ evaluated সব matching rule-এর ID থাকে।
+- Duplicate identity-তে top-level `received_at` বাদ দিয়ে বাকি parsed JSON sorted-key serialization দিয়ে তুলনা করা হয়। `received_at`-এর timestamp validation প্রযোজ্য। Duplicate object keys malformed।
 - Gap timer monotonic। একই gap-এ future arrival timer reset করে না। Expiry হলে lowest pending `seq` পর্যন্ত missing range skip। Partial progress হলে নতুন gap-এর timer নতুন করে শুরু হয়।
 - Uncommitted event-এর internal deadline পার হলে ledger-এ apply হয় না। Committed result-এর waiter disconnect হলেও immutable replay cache থাকে। `SESSION_END`-এর পরে cached duplicates পাওয়া যায়। Session state process lifetime পর্যন্ত থাকে।
 - Earlier processed transfer-এর `FRAUD` verdict payee confirm করে। Closed hold-এর ledger আর বদলায় না। Conflicting analyst verdicts-এর জন্য grader আলাদা ordering rule প্রকাশ করেনি।

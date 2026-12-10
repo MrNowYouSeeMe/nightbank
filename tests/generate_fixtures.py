@@ -123,20 +123,23 @@ def delivery_paths():
     payment = night.rows[-1]
     night.add('RULES_UPDATE', rules=rules(decision='DECLINE', reason='CARD_TESTING', version='R-2'))
     night.approve('REMITTANCE_IN', amount=5)
-    night.deliver(payment['event'], payment['body'])
-    night.deliver({**payment['event'], 'amount': 21}, status=409, error='PAYLOAD_MISMATCH')
+    retry = payment['event'] | {'received_at': (night.ts + timedelta(seconds=1)).isoformat()}
+    night.deliver(retry, payment['body'])
+    night.deliver(retry | {'amount': 21}, status=409, error='PAYLOAD_MISMATCH')
     night.add('CARD_TXN', amount=1, body=money('DECLINE', 85, reason='CARD_TESTING', facts={}))
     result = night.finish()
     result['deliveries'].append(deepcopy(result['deliveries'][-1]))
     yield result
 
     night = Night('duplicate-pending-and-conflict', opening=100)
-    night.deliver(night.rows[0]['event'])
+    start = night.rows[0]['event']
+    night.deliver(start | {'received_at': (night.ts + timedelta(seconds=1)).isoformat()})
     night.approve('SALARY_CREDIT', amount=5)
     night.approve('TRANSFER', amount=10)
     payment = night.rows[-1]
-    night.deliver(payment['event'], payment['body'])
-    night.deliver({**payment['event'], 'amount': 11}, error='PAYLOAD_MISMATCH', status=409)
+    retry = payment['event'] | {'received_at': (night.ts + timedelta(seconds=1)).isoformat()}
+    night.deliver(retry, payment['body'])
+    night.deliver(retry | {'amount': 11}, error='PAYLOAD_MISMATCH', status=409)
     night.reorder(night.rows[-4:], [1, 2, 3, 0])
     night.approve('SALARY_CREDIT', amount=1)
     yield night.finish()
