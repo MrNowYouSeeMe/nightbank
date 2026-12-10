@@ -1,0 +1,288 @@
+import json
+import re
+from typing import Any
+
+from .facts import FEATURES, UNKNOWN
+from .rules import CompileError
+
+OUT = 'outgoing payments (transfers, mfs cash-outs, card payments or bill payments)'
+INCLUDE = ', including this event if it qualifies'
+ALIAS = {
+    'the amount': 'event.amount', 'the memo': 'event.memo',
+    'whether the payee is new': 'counterparty.is_new',
+    'the hour on the dhaka clock': 'txn.hour',
+    'the hour of this event on the dhaka clock': 'txn.hour',
+    'the available balance of this account immediately before the event': 'account.balance',
+    "whether the event location is exactly the customer's home location": 'txn.geo_is_home',
+    "the amount as a whole-number percentage of the customer's average monthly outgoing amount": 'txn.amount_pct_of_monthly_avg',
+    'whether this is a transfer to a payee the customer has never paid before': 'counterparty.is_new',
+    'the number of dhaka calendar days since this customer first paid the transfer payee': 'counterparty.first_seen_days',
+    "whether this transfer's payee was confirmed as a fraudster by the analysts": 'counterparty.confirmed_fraud',
+    'the full minutes since this customer last added this payee as a beneficiary': 'counterparty.mins_since_beneficiary_add',
+    "the customer's risk score": UNKNOWN,
+    'the number of distinct agents for mfs cash-outs from the same account in the 90 minutes before this event' + INCLUDE: 'f.agents_90m',
+    'the number of earlier bill payments from the same account in the 20 minutes before this event': 'f.bills_20m',
+    'the largest card payment amount on the same card in the 120 minutes before this event' + INCLUDE: 'f.card_max_120m',
+    'the largest earlier card payment amount on the same card in the 30 minutes before this event': 'f.card_max_30m',
+    'the number of earlier mfs cash-outs by this customer in the 60 minutes before this event': 'f.cash_count_60m',
+    'the largest earlier mfs cash-out amount from the same account in the 45 minutes before this event': 'f.cash_max_45m',
+    'the number of earlier mfs cash-outs from the same account in the 10 minutes before this event': 'f.cashouts_10m',
+    'the sum of amounts of earlier transfers or logins by this customer in the 60 minutes before this event, skipping events without an amount': 'f.cust_amt_60m',
+    'the number of earlier transfers or mfs cash-outs on the same device with an amount of 10000 taka or more in the 60 minutes before this event': 'f.dev_big_60m',
+    'the number of earlier failed logins on the same device in the 30 minutes before this event': 'f.dev_fail_30m',
+    'the number of distinct customers with earlier logins or transfers on the same device in the 60 minutes before this event': 'f.dev_people_60m',
+    'the number of distinct devices used for earlier logins by this customer in the 60 minutes before this event': 'f.devices_60m',
+    'the number of earlier failed logins by this customer in the 25 minutes before this event': 'f.failed_25m',
+    'the memo of the latest earlier transfer from the same account': 'f.last_memo',
+    'the memo of the latest earlier transfer or mfs cash-out from the same account': 'f.last_out_memo',
+    "the method of this customer's latest password reset": 'f.last_reset_method',
+    "the full minutes since this customer's latest device change": 'f.mins_since_device_change',
+    "the full minutes since this customer's latest failed login": 'f.mins_since_fail',
+    "the full minutes since this customer's latest successful login": 'f.mins_since_login',
+    f'the full minutes since the latest of the {OUT} from the same account': 'f.mins_since_out',
+    "the full minutes since this customer's latest password reset": 'f.mins_since_reset',
+    "the full minutes since this customer's latest sim swap": 'f.mins_since_sim_swap',
+    "the new device of this customer's latest device change": 'f.new_device',
+    'the sum of amounts of earlier transfers from the same account to payees the customer had never paid before, in the 90 minutes before this event': 'f.out_new_sum_90m',
+    f'the sum of amounts of {OUT} from the same account in the 30 minutes before this event' + INCLUDE: 'f.out_sum_30m_inc',
+    'the number of distinct sending accounts for earlier transfers to this payee account in the 60 minutes before this event': 'f.payers_60m',
+    'the number of earlier card payments on the same card with an amount of 100 taka or less in the 10 minutes before this event': 'f.small_card_10m',
+    'the largest earlier transfer amount from the same account in the 60 minutes before this event': 'f.tr_max_60m',
+}
+WORDINGS = {
+    'event.type': ('the event type', 'the type of this event', 'the kind of event'),
+    'event.amount': ('the amount', 'the amount of this payment', 'the transaction amount'),
+    'event.account_id': ('the source account identifier', 'the account the payment is from', 'the sending account ID'),
+    'event.customer.id': ('the customer identifier', "the customer's ID", 'the ID of this customer'),
+    'event.customer.segment': ('the customer segment', "the customer's segment", 'the segment of this customer'),
+    'event.customer.age_band': ('the customer age band', "the customer's age band", 'the age group of this customer'),
+    'event.customer.account_age_days': ('the account age in days', 'the number of days since the account was opened', "the customer's account age in days"),
+    'event.customer.last_active_days': ('the days since the customer last used the account before tonight', "the customer's days since last activity", 'the number of days of inactivity before this night'),
+    'event.customer.avg_monthly_out': ('the average monthly outgoing amount', "the customer's average monthly outgoing amount", "the customer's average monthly spend"),
+    'event.customer.home_geo': ("the customer's home location", 'the customer home city or district', "the customer's usual city or district"),
+    'event.geo': ('the event location', 'the city or district of this event', 'the location of the payment'),
+    'event.device_id': ('the device identifier', 'the device used for this event', 'the ID of the device used'),
+    'event.rail': ('the transfer rail', 'the rail of the transfer', 'the payment rail used'),
+    'event.memo': ('the memo', 'the payment memo', 'the note written by the customer'),
+    'event.counterparty.account_id': ("the payee's account identifier", "the payee's account ID", 'the receiving account identifier'),
+    'event.counterparty.bank': ("the payee's bank", 'the bank of the payee', 'the receiving bank'),
+    'event.counterparty.name': ("the payee's name", 'the name of the payee', 'the name of the receiving party'),
+    'event.counterparty.first_seen': ('the date this customer first paid this payee', 'the first payment date for this payee', 'the date the payee was first paid by this customer'),
+    'event.agent_id': ('the cash-out agent identifier', 'the ID of the MFS agent', 'the agent used for this cash-out'),
+    'event.card_id': ('the card identifier', 'the ID of the card used', 'the payment card identifier'),
+    'event.merchant.id': ('the merchant identifier', 'the ID of the merchant', 'the card-payment merchant identifier'),
+    'event.merchant.category': ("the merchant's category", 'the category of the merchant', 'what the card-payment merchant sells'),
+    'event.merchant.country': ("the merchant's country", 'the country of the merchant', 'the card-payment merchant country'),
+    'event.entry_mode': ('the card payment entry mode', 'the way the card was used', 'the card entry mode'),
+    'event.biller_category': ('the bill category', 'the category of the biller', 'the kind of bill being paid'),
+    'event.source': ('the source of the salary', 'who paid this salary', 'the salary payer'),
+    'event.source_country': ('the remittance source country', 'where the remittance came from', 'the country that sent the remittance'),
+    'event.success': ('whether the login succeeded', 'whether this login was successful', 'the login success flag'),
+    'event.old_device_id': ('the old device identifier', 'the device before the change', 'the ID of the previous device'),
+    'event.new_device_id': ('the new device identifier in this change', 'the device after this change', 'the new device of this event'),
+    'event.method': ('the password reset method', 'how the password was reset', 'the method used to reset the password'),
+    'event.beneficiary.account_id': ("the beneficiary's account identifier", 'the ID of the account saved as a beneficiary', 'the saved beneficiary account identifier'),
+    'event.beneficiary.bank': ("the beneficiary's bank", 'the bank of the saved beneficiary', 'the bank of the beneficiary being added'),
+    'event.beneficiary.name': ("the beneficiary's name", 'the name of the saved beneficiary', 'the name of the beneficiary being added'),
+    'event.ref_seq': ('the sequence number the verdict refers to', 'the sequence of the event reviewed by the analyst', 'the sequence number referenced by the verdict'),
+    'event.verdict': ("the analyst's verdict", 'the verdict on the referenced event', 'the verdict of this review'),
+}
+ALIAS.update({phrase.lower(): name for name, phrases in WORDINGS.items() for phrase in phrases})
+for name, minutes in (('f.cp_senders_30m', 30), ('f.senders_15m', 15), ('f.senders_to_cp_60m', 60)):
+    ALIAS[f'the number of distinct sending accounts for transfers to this payee account in the {minutes} minutes before this event' + INCLUDE] = name
+for name, minutes in (('f.card_30m', 30), ('f.card_cnt_5m', 5), ('f.card_count_10m', 10), ('f.card_txn_15m', 15)):
+    ALIAS[f'the number of earlier card payments on the same card in the {minutes} minutes before this event'] = name
+for minutes in (20, 30, 45, 60):
+    ALIAS[f'the number of failed logins by this customer in the {minutes} minutes before this event'] = f'f.failed_logins_{minutes}m'
+for minutes in (10, 15, 20, 25, 30, 60):
+    ALIAS[f'the number of {OUT} from the same account in the {minutes} minutes before this event'] = (
+        'f.out_cnt_60m' if minutes == 60 else f'f.out_count_{minutes}m')
+for minutes in (15, 30, 60, 90):
+    ALIAS[f'the sum of amounts of {OUT} from the same account in the {minutes} minutes before this event'] = f'f.out_sum_{minutes}m'
+
+
+REASON_PHRASES = {
+    'account takeover': 'ACCOUNT_TAKEOVER', 'mule activity': 'MULE_ACTIVITY',
+    'social engineering scam': 'SOCIAL_ENGINEERING_SCAM', 'card testing': 'CARD_TESTING',
+    'dormant reactivation': 'DORMANT_REACTIVATION', 'no fraud reason': 'NONE',
+}
+QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+ACTION = re.compile(r'\b(approve|hold|decline) it\b', re.IGNORECASE)
+END_WORDS = re.compile(r"(?:and\s+)?(?:(?:do not|don't) check any further rules|keep checking the rest)\b", re.IGNORECASE)
+PLAIN_ENUM = {
+    **{word.lower(): word for word in ('NPSB', 'BEFTN', 'RTGS', 'INTERNAL', 'STUDENT', 'SALARIED',
+                                     'BUSINESS', 'ELDERLY', 'EXPAT_FAMILY', 'GENERAL', 'ONLINE', 'POS', 'FRAUD', 'LEGIT')},
+    'internal transfer': 'INTERNAL', 'salaried customer': 'SALARIED', 'elderly customer': 'ELDERLY',
+    'point of sale': 'POS', 'legitimate': 'LEGIT', '60 or more': '60+',
+    'transfer': 'TRANSFER', 'mfs cash-out': 'MFS_CASHOUT', 'card payment': 'CARD_TXN',
+    'bill payment': 'BILL_PAY', 'login': 'LOGIN', 'sim swap': 'SIM_SWAP', 'device change': 'DEVICE_CHANGE',
+    'password reset': 'PASSWORD_RESET', 'beneficiary add': 'BENEFICIARY_ADD',
+    'salary credit': 'SALARY_CREDIT', 'incoming remittance': 'REMITTANCE_IN', 'analyst verdict': 'ANALYST_VERDICT',
+}
+
+
+def parts(text: str) -> tuple[str, str, str, bool, bool]:
+    text = text.strip().replace('’', "'") if '"' not in text else text.strip()
+    masked = QUOTED.sub(lambda hit: ' ' * len(hit[0]), text).replace('’', "'")
+    actions = list(ACTION.finditer(masked))
+    stop = END_WORDS.search(masked)
+    if len(actions) != 1 or stop is None:
+        raise CompileError('Missing or ambiguous outcome')
+    action = actions[0]
+    decision = action[1].upper()
+    after_action = masked[action.end():]
+    reasons = [code for phrase, code in REASON_PHRASES.items()
+               if re.search(r'\b(?:as (?:an? )?|with )' + phrase + r'\b', after_action, re.IGNORECASE)]
+    if len(reasons) != 1:
+        raise CompileError('Missing or ambiguous reason')
+    freeze = re.search(r'\bfreeze the account\b', after_action, re.IGNORECASE) is not None
+    if freeze and decision != 'DECLINE':
+        raise CompileError('Freeze requires DECLINE')
+    if prefix := re.match(r'(?:if|when)\s+', masked, re.IGNORECASE):
+        condition = re.sub(r'\bthen\s*$', '', text[prefix.end():action.start()].strip()).strip(' ,;')
+    else:
+        boundary = re.search(r'\b(?:when|if)\s+', after_action, re.IGNORECASE)
+        if boundary is None:
+            raise CompileError('Missing condition')
+        condition = text[action.end() + boundary.end():stop.start()].strip(' .;,')
+        condition = re.sub(r'\.?\s*once (?:that|it) matches[,\s]*$', '', condition, flags=re.IGNORECASE).strip(' .;,')
+    return condition, decision, reasons[0], freeze, 'keep checking' not in stop[0].lower()
+
+
+def named(fact: str, op: str, value: Any = None) -> dict[str, Any]:
+    return {'fact': fact, 'op': op, 'value': value}
+
+
+def literal(text: str, quoted: tuple[str, ...]) -> Any:
+    text = re.sub(r'^the (?:string|number) ', '', text.strip())
+    if match := re.fullmatch(r'@q(\d+)@', text):
+        return quoted[int(match[1])]
+    if re.fullmatch(r'-?\d+(?: taka| minutes?| days?)?', text):
+        return int(text.split()[0])
+    if text in ('true', 'false', 'null'):
+        return {'true': True, 'false': False, 'null': None}[text]
+    if text.removeprefix('a ').removeprefix('an ') in PLAIN_ENUM:
+        return PLAIN_ENUM[text.removeprefix('a ').removeprefix('an ')]
+    raise CompileError('Unsupported local literal')
+
+
+def fact_name(phrase: str) -> str:
+    if phrase in ALIAS:
+        return ALIAS[phrase]
+    raise CompileError('Unrecognized local fact wording')
+
+
+def leaf(text: str, quoted: tuple[str, ...]) -> dict[str, Any]:
+    if match := re.fullmatch(r"(?:the customer's sim was swapped|their sim was swapped|the customer's latest sim swap was) (\d+) minutes ago or (less|more)", text):
+        return named('f.mins_since_sim_swap', 'lte' if match[2] == 'less' else 'gte', int(match[1]))
+    if re.fullmatch(r"it's a transfer to a payee (?:they|this customer) (?:have |has )?never paid before", text):
+        return named('counterparty.is_new', 'eq', True)
+    if match := re.fullmatch(r"(?:it is|it's|this event is) (?:a |an )?(.+)", text):
+        name = PLAIN_ENUM.get(match[1])
+        if name in {'TRANSFER', 'MFS_CASHOUT', 'CARD_TXN', 'BILL_PAY', 'LOGIN', 'SIM_SWAP', 'DEVICE_CHANGE',
+                    'PASSWORD_RESET', 'BENEFICIARY_ADD', 'SALARY_CREDIT', 'REMITTANCE_IN', 'ANALYST_VERDICT'}:
+            return named('event.type', 'eq', name)
+    if match := re.fullmatch(r'(?:the transfer was |it was )?sent by (npsb|beftn|rtgs|internal)', text):
+        return named('event.rail', 'eq', match[1].upper())
+    if match := re.fullmatch(r'the customer has failed to log in (\d+) or more times in the (\d+) minutes before this event', text):
+        key = f'f.failed_logins_{match[2]}m'
+        return named(key if key in FEATURES else UNKNOWN, 'gte', int(match[1]))
+    if match := re.fullmatch(r'(?:the account has already sent (\d+) or more|this account already made at least (\d+)) outgoing payments? \([^()]+\) in the (\d+) minutes before this one', text):
+        key = 'f.out_cnt_60m' if match[3] == '60' else f'f.out_count_{match[3]}m'
+        return named(key if key in FEATURES else UNKNOWN, 'gte', int(match[1] or match[2]))
+    missing = ' is missing or null'
+    if text.endswith(missing):
+        return named(fact_name(text[:-len(missing)]), 'is_missing')
+    for phrase, op in ((' contains any of', 'contains_any'), (' is none of', 'not_in'), (' is one of', 'in')):
+        if phrase not in text:
+            continue
+        subject, _, rest = text.partition(phrase)
+        fact = fact_name(subject)
+        if 'an empty list' in rest:
+            return named(fact, op, [])
+        if ':' not in rest:
+            raise CompileError('List needs explicit values')
+        values = re.split(r',\s*(?:and\s+)?|\s+and\s+', rest.split(':', 1)[1].strip())
+        return named(fact, op, [literal(value, quoted) for value in values])
+    operators = ((' is not equal to ', 'neq'), (' is something other than ', 'neq'),
+                 (' is equal to ', 'eq'), (' is at least ', 'gte'), (' is no more than ', 'lte'),
+                 (' is more than ', 'gt'), (' is less than ', 'lt'))
+    for phrase, op in operators:
+        if phrase in text:
+            subject, _, value = text.rpartition(phrase)
+            return named(fact_name(subject), op, literal(value, quoted))
+    if match := re.fullmatch(r'(.+) is (-?\d+)(?: taka)? or (more|less)', text):
+        return named(fact_name(match[1]), 'gte' if match[3] == 'more' else 'lte', int(match[2]))
+    if match := re.fullmatch(r'(.+) is (-?\d+)(?: taka)?', text):
+        return named(fact_name(match[1]), 'eq', int(match[2]))
+    if match := re.fullmatch(r'(.+) is (.+)', text):
+        return named(fact_name(match[1]), 'eq', literal(match[2], quoted))
+    raise CompileError('Unrecognized local predicate wording')
+
+
+def split_top(text: str, joiner: str) -> list[str]:
+    segments: list[str] = []
+    start = depth = 0
+    separators = re.compile(r'\(|\)|,?\s+' + joiner + r'\s+(?!(?:more|less|null)\b)')
+    for match in separators.finditer(text):
+        if match[0] == '(':
+            depth += 1
+        elif match[0] == ')':
+            depth -= 1
+        elif depth == 0:
+            segments.append(text[start:match.start()].strip(' ,'))
+            start = match.end()
+    if not segments:
+        return [text]
+    return [*segments, text[start:].strip(' ,')]
+
+
+def condition_tree(text: str) -> dict[str, Any]:
+    quoted: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        try:
+            quoted.append(json.loads(match[0]))
+        except ValueError as exc:
+            raise CompileError('Invalid quoted value') from exc
+        return f'@q{len(quoted) - 1}@'
+
+    normalized = ' '.join(QUOTED.sub(protect, text).replace('’', "'").lower().split())
+    return grouped(normalized, tuple(quoted), 0)
+
+
+def grouped(text: str, quoted: tuple[str, ...], depth: int) -> dict[str, Any]:
+    if depth > 5 or not text:
+        raise CompileError('Invalid local condition depth')
+    text = text.strip(' ,.')
+    negation = 'it is not the case that '
+    if text.startswith(negation):
+        return {'not': grouped(text[len(negation):], quoted, depth + 1)}
+    if text.startswith('all of an empty list of conditions'):
+        return {'all': []}
+    if text.startswith('any of an empty list of conditions'):
+        return {'any': []}
+    if text.startswith('three things come together: '):
+        remainder = text.removeprefix('three things come together: ')
+        pieces = re.split(r', (?:and )?(?![^()]*\))', remainder, maxsplit=2)
+        return {'all': [grouped(piece, quoted, depth + 1) for piece in pieces]}
+    for prefix, op in (('all of these: ', 'all'), ('any one of these: ', 'any')):
+        if text.startswith(prefix):
+            # Semicolons delimit a spoken list while commas can be part of list operands.
+            pieces = text[len(prefix):].split('; ')
+            if len(pieces) < 2:
+                raise CompileError('Local parser requires explicit spoken-list boundaries')
+            return {op: [grouped(piece, quoted, depth + 1) for piece in pieces]}
+    text = text.removeprefix('on top of both of those ')
+    for prefix, op, joiner in (('both ', 'all', 'and'), ('either ', 'any', 'or')):
+        if text.startswith(prefix):
+            segments = split_top(text[len(prefix):], joiner)
+            if len(segments) > 1:
+                return {op: [grouped(segment, quoted, depth + 1) for segment in segments]}
+    try:
+        return leaf(text, quoted)
+    except CompileError:
+        segments = split_top(text, 'and')
+        if len(segments) > 1:
+            return {'all': [grouped(segment, quoted, depth + 1) for segment in segments]}
+        raise

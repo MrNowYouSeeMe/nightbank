@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from night_fixture import IN, OUT, Night, money, rule, rules
+from night_fixture import OUT, Night, money, rule, rules
 
 
 @dataclass(frozen=True)

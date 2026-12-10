@@ -1,12 +1,11 @@
-from collections import Counter
-from datetime import date, datetime, timedelta
 import hashlib
 import json
+from collections import Counter
+from datetime import date, datetime, timedelta
 
 from feature_fixtures import FEATURES
 from night_fixture import ACK, FIXTURES, IN, OUT
 from replay import BUILT_INS, compare, delivery_groups, json_equal
-
 
 TOP_FIELDS = {'night', 'path', 'waves', 'saved_reference', 'saved_if_answered', 'night_taka', 'deliveries'}
 ENVELOPE = {'session_id', 'seq', 'type', 'ts', 'received_at'}

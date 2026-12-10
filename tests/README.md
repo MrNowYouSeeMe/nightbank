@@ -28,7 +28,9 @@ python -B .\replay.py http://127.0.0.1:8000 --parallel 3
 python -B .\replay.py http://127.0.0.1:8000 --fault-injection
 ```
 
-Runner `waves[].order` অনুসরণ করে wave-এর request concurrent পাঠায়। Stale fixture-এ skip হওয়ার পরে late event পাঠাতে প্রায় ৪ সেকেন্ড বিরতি দেয়। Normal replay নতুন session IDs ব্যবহার করে, তাই একই running API-তে আবার চালানো যায়। Exact wire IDs চাইলে fresh service-এ `--literal-session-ids` দাও। `explanation`-এর text grader score করে না। Runner money event-এ nonempty explanation এবং duplicate-এ whole first response assert করে। Malformed/raw JSON request delivery object schema-তে ধরা যায় না, তাই runner আলাদাভাবে ৬টি HTTP case পাঠায়।
+Runner `waves[].order` অনুসরণ করে wave-এর request concurrent পাঠায়। Stale fixture-এ skip হওয়ার পরে late event পাঠাতে প্রায় ৪ সেকেন্ড বিরতি দেয়। Normal replay নতুন session IDs ব্যবহার করে, তাই একই running API-তে আবার চালানো যায়। Exact wire IDs চাইলে fresh service-এ `--literal-session-ids` দাও। `explanation`-এর text grader score করে না। Runner money event-এ nonempty explanation এবং duplicate-এ whole first response assert করে। Malformed/raw JSON-এর জন্য runner আলাদাভাবে ১২টি HTTP case পাঠায়। এর মধ্যে `NaN`, দুই ধরনের infinity, invalid UTF-8, trailing comma ও এক body-তে দুই JSON object আছে।
+
+`audit-*` fixtures-এ overlapping holds, বিপরীত order-এ settlement, freeze-এর পর release/capture, balance বদলানোর পরও original decline replay, একই event-এ earlier-only ও current-inclusive sums, এবং পাঁচ ঘণ্টার history retention পরীক্ষা করা হয়।
 
 Generated JSON আবার তৈরি করতে `python -B .\generate_fixtures.py`। Official Night 0 generator থেকে আলাদা থাকে।
 

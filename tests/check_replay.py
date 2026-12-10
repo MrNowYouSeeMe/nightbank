@@ -1,10 +1,10 @@
+import json
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 from threading import Event, Thread
 
 from night_fixture import FIXTURES
-from replay import health, replay, run_raw
+from replay import RAW_INVALID_JSON, health, replay, run_raw, strict_json
 
 
 def signature(payload):
@@ -16,6 +16,8 @@ def main():
              FIXTURES / 'synthetic' / 'rush-30-no-overspend.json',
              FIXTURES / 'synthetic' / 'duplicate-pending-and-conflict.json',
              FIXTURES / 'synthetic' / 'gap-timeout-and-stale.json',
+             FIXTURES / 'synthetic' / 'audit-ledger-multiple-open-holds.json',
+             FIXTURES / 'synthetic' / 'audit-features-prior-plus-current.json',
              FIXTURES / 'fault' / 'fault-compile-update.json']
     fixtures = [json.loads(f.read_text(encoding='utf-8')) for f in files]
     expected = {}
@@ -43,7 +45,7 @@ def main():
 
         def do_POST(self):
             try:
-                data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                data = strict_json(self.rfile.read(int(self.headers['Content-Length'])))
             except ValueError:
                 data = None
             if not isinstance(data, dict):
@@ -74,7 +76,7 @@ def main():
             count = sum(replay(base, fixture, token=None)[0] for fixture in fixtures)
             assert golden_high.is_set() and golden_low.is_set()
             assert arrivals['S-014'] == [1, 2, 4, 3, 5, 6, 7], arrivals['S-014']
-            print(f'PASS: loopback replay transport, {len(fixtures)} nights, {count} JSON deliveries, 6 raw HTTP cases.')
+            print(f'PASS: loopback replay transport, {len(fixtures)} nights, {count} JSON deliveries, {len(RAW_INVALID_JSON)} raw HTTP cases.')
         finally:
             server.shutdown()
             server_thread.join()

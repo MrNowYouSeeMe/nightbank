@@ -119,6 +119,63 @@
     "seq": 3,
     "received_at": "2026-12-10T22:30:02+06:00",
     "ts": "2026-12-10T22:30:02+06:00",
+    "type": "LOGIN",
+    "device_id": "D-1",
+    "geo": "Dhaka",
+    "success": 0,
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    }
+   },
+   "wave": "seq",
+   "status": 400,
+   "body": {
+    "error": "INVALID_FIELD"
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-validation-nontransfer-fields",
+    "seq": 3,
+    "received_at": "2026-12-10T22:30:02+06:00",
+    "ts": "2026-12-10T22:30:02+06:00",
+    "type": "LOGIN",
+    "device_id": "D-1",
+    "geo": "Dhaka",
+    "success": false,
+    "customer": {
+     "id": "C-1",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 900,
+     "last_active_days": 1,
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi"
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-validation-nontransfer-fields",
+    "seq": 4,
+    "received_at": "2026-12-10T22:30:03+06:00",
+    "ts": "2026-12-10T22:30:03+06:00",
     "type": "CARD_TXN",
     "card_id": "K-1",
     "entry_mode": "WEB",
@@ -148,9 +205,9 @@
   {
    "event": {
     "session_id": "TEST-validation-nontransfer-fields",
-    "seq": 3,
-    "received_at": "2026-12-10T22:30:02+06:00",
-    "ts": "2026-12-10T22:30:02+06:00",
+    "seq": 4,
+    "received_at": "2026-12-10T22:30:03+06:00",
+    "ts": "2026-12-10T22:30:03+06:00",
     "type": "CARD_TXN",
     "card_id": "K-1",
     "entry_mode": "ONLINE",
@@ -188,9 +245,9 @@
   {
    "event": {
     "session_id": "TEST-validation-nontransfer-fields",
-    "seq": 4,
-    "received_at": "2026-12-10T22:30:03+06:00",
-    "ts": "2026-12-10T22:30:03+06:00",
+    "seq": 5,
+    "received_at": "2026-12-10T22:30:04+06:00",
+    "ts": "2026-12-10T22:30:04+06:00",
     "type": "ANALYST_VERDICT",
     "ref_seq": 2,
     "verdict": "BLOCK"
@@ -204,9 +261,9 @@
   {
    "event": {
     "session_id": "TEST-validation-nontransfer-fields",
-    "seq": 4,
-    "received_at": "2026-12-10T22:30:03+06:00",
-    "ts": "2026-12-10T22:30:03+06:00",
+    "seq": 5,
+    "received_at": "2026-12-10T22:30:04+06:00",
+    "ts": "2026-12-10T22:30:04+06:00",
     "type": "ANALYST_VERDICT",
     "ref_seq": 2,
     "verdict": "LEGIT"
@@ -225,9 +282,46 @@
   {
    "event": {
     "session_id": "TEST-validation-nontransfer-fields",
-    "seq": 5,
-    "received_at": "2026-12-10T22:30:04+06:00",
-    "ts": "2026-12-10T22:30:04+06:00",
+    "seq": 6,
+    "received_at": "2026-12-10T22:30:05+06:00",
+    "ts": "2026-12-10T22:30:05+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": "2",
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "status": 400,
+   "body": {
+    "error": "INVALID_FIELD"
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-validation-nontransfer-fields",
+    "seq": 6,
+    "received_at": "2026-12-10T22:30:05+06:00",
+    "ts": "2026-12-10T22:30:05+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 2,
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "TEST-validation-nontransfer-fields",
+    "seq": 7,
+    "received_at": "2026-12-10T22:30:06+06:00",
+    "ts": "2026-12-10T22:30:06+06:00",
     "type": "SESSION_END"
    },
    "wave": "seq",

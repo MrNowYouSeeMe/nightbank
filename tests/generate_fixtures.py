@@ -1,9 +1,8 @@
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from feature_fixtures import FEATURES, TARGET, feature_night, reading
 from night_fixture import ACK, FIXTURES, Night, money, rule, rules, save_fixture
-
 
 HOLD = 'If the amount is 20 Taka or more, hold it for the analysts as an account takeover and keep checking the rest.'
 FREEZE = "If the amount is equal to 10 Taka, decline it as an account takeover, freeze the account, and don't check any further rules."
@@ -172,6 +171,7 @@ def validation_paths():
         'invalid-age-band': ('INVALID_FIELD', lambda e: e['customer'].update(age_band='25-26')),
         'invalid-customer-type': ('INVALID_FIELD', lambda e: e.update(customer=[])),
         'invalid-memo-type': ('INVALID_FIELD', lambda e: e.update(memo=42)),
+        'null-required-customer': ('MISSING_FIELD', lambda e: e.update(customer=None)),
         'unknown-event-type': ('UNKNOWN_TYPE', lambda e: e.update(type='NOT_AN_EVENT')),
         'unknown-session': ('UNKNOWN_SESSION', lambda e: e.update(session_id='TEST-ABSENT-SESSION')),
         'unknown-account': ('UNKNOWN_ACCOUNT', lambda e: e.update(account_id='A-MISSING')),
@@ -198,8 +198,10 @@ def validation_paths():
     night = Night('validation-nontransfer-fields', opening=100)
     for kind, field, value, body in [
         ('LOGIN', 'success', 'false', ACK),
+        ('LOGIN', 'success', 0, ACK),
         ('CARD_TXN', 'entry_mode', 'WEB', money('APPROVE', 90, facts={})),
         ('ANALYST_VERDICT', 'verdict', 'BLOCK', ACK),
+        ('ANALYST_VERDICT', 'ref_seq', '2', ACK),
     ]:
         params = {'ref_seq': 2, 'verdict': 'LEGIT'} if kind == 'ANALYST_VERDICT' else {}
         correct = night.make(kind, **params)
@@ -426,8 +428,75 @@ def injected_faults():
     yield night.finish()
 
 
+def audit_regressions():
+    night = Night('audit-ledger-multiple-open-holds', opening=100_000, cap=2, initial=rules(rule(HOLD)))
+    first = night.add('TRANSFER', amount=30_000,
+                      body=money('HOLD', 70_000, reason='ACCOUNT_TAKEOVER', matched=['R-01'], facts={}))
+    second = night.add('TRANSFER', amount=20_000,
+                       body=money('HOLD', 50_000, reason='ACCOUNT_TAKEOVER', matched=['R-01'], facts={}))
+    night.add('BILL_PAY', amount=50_001, body=money('DECLINE', 50_000, reason='INSUFFICIENT_FUNDS'))
+    night.add('SALARY_CREDIT', amount=10_000, body=money('APPROVE', 60_000))
+    night.add('RULES_UPDATE', rules=rules(version='R-2'))
+    night.add('ANALYST_VERDICT', ref_seq=second['seq'], verdict='FRAUD')
+    night.add('ANALYST_VERDICT', ref_seq=first['seq'], verdict='LEGIT')
+    night.add('BILL_PAY', amount=80_000, body=money('APPROVE', 0, facts={}))
+    yield night.finish()
+
+    night = Night('audit-ledger-frozen-sender-hold-release', opening=100,
+                  initial=rules(rule(HOLD), rule(FREEZE, id='R-FREEZE')))
+    held = night.add('TRANSFER', amount=30,
+                     body=money('HOLD', 70, reason='ACCOUNT_TAKEOVER', matched=['R-01'], facts={}))
+    night.add('TRANSFER', amount=10, body=money('DECLINE', 70, reason='ACCOUNT_TAKEOVER',
+                                               matched=['R-FREEZE'], facts={}, freeze='A-1'))
+    night.add('ANALYST_VERDICT', ref_seq=held['seq'], verdict='FRAUD')
+    night.add('BILL_PAY', amount=1, body=money('DECLINE', 100, reason='ACCOUNT_FROZEN'))
+    yield night.finish()
+
+    night = Night('audit-ledger-frozen-receiver-hold-capture', opening=100,
+                  initial=rules(rule(HOLD), rule(FREEZE, id='R-FREEZE')))
+    held = night.add('TRANSFER', amount=30, rail='INTERNAL', counterparty={'account_id': 'A-2'},
+                     body=money('HOLD', 70, reason='ACCOUNT_TAKEOVER', matched=['R-01'], facts={}))
+    night.add('CARD_TXN', account='A-2', amount=10, body=money('DECLINE', 100, reason='ACCOUNT_TAKEOVER',
+                                                             matched=['R-FREEZE'], facts={}, freeze='A-2'))
+    night.add('ANALYST_VERDICT', ref_seq=held['seq'], verdict='LEGIT')
+    night.add('BILL_PAY', account='A-2', amount=1, body=money('DECLINE', 130, reason='ACCOUNT_FROZEN'))
+    yield night.finish()
+
+    night = Night('audit-replay-decline-after-credit', opening=100)
+    event = night.add('TRANSFER', amount=120, body=money('DECLINE', 100, reason='INSUFFICIENT_FUNDS'))
+    original = night.rows[-1]['body']
+    night.approve('SALARY_CREDIT', amount=30)
+    night.deliver(event, original)
+    night.approve('BILL_PAY', amount=130)
+    yield night.finish()
+
+    night = Night('audit-features-prior-plus-current', opening=1000)
+    night.approve('TRANSFER', amount=100)
+    night.approve('TRANSFER', amount=200)
+    prior, including = 'f.out_sum_30m', 'f.out_sum_30m_inc'
+    entries = [rule(f'If {FEATURES[key].phrase} is missing or null, approve it with no fraud reason and keep checking the rest.',
+                    id=f'R-{i}') for i, key in enumerate((prior, including), start=1)]
+    night.add('RULES_UPDATE', rules=rules(*entries))
+    night.add('TRANSFER', amount=500, body=money('APPROVE', 200, facts={prior: 300, including: 800}))
+    yield night.finish()
+
+    night = Night('audit-history-retained-after-window', opening=1000)
+    night.add('SIM_SWAP')
+    night.add('PASSWORD_RESET')
+    night.approve('TRANSFER', amount=100, memo='পুরোনো memo')
+    night.add('RULES_UPDATE', rules=rules(version='R-2'))
+    night.add('RULES_UPDATE', rules=rules(version='R-3'))
+    keys = ('f.mins_since_sim_swap', 'f.mins_since_reset', 'f.last_memo')
+    entries = [rule(f'If {FEATURES[key].phrase} is missing or null, approve it with no fraud reason and keep checking the rest.',
+                    id=f'R-{i}') for i, key in enumerate(keys, start=1)]
+    night.add('RULES_UPDATE', rules=rules(*entries, version='R-4'))
+    night.add('TRANSFER', at=TARGET + timedelta(hours=2, minutes=16), amount=50,
+              body=money('APPROVE', 850, facts=dict(zip(keys, (300, 300, 'পুরোনো memo')))))
+    yield night.finish()
+
+
 def main():
-    suites = [money_paths(), delivery_paths(), validation_paths(), condition_fixtures(), builtins(), isolation_pair(),
+    suites = [money_paths(), delivery_paths(), validation_paths(), condition_fixtures(), builtins(), isolation_pair(), audit_regressions(),
               (feature_night(f, empty) for f in FEATURES.values() for empty in (False, True))]
     count = 0
     for suite in suites:

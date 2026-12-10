@@ -1,9 +1,10 @@
 import argparse
+import json
+import math
+import time
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
-import json
-import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -11,11 +12,22 @@ from uuid import uuid4
 from feature_fixtures import FEATURES
 from night_fixture import FIXTURES
 
-
 BUILT_INS = {'account.balance', 'txn.hour', 'txn.geo_is_home',
              'txn.amount_pct_of_monthly_avg', 'counterparty.is_new',
              'counterparty.first_seen_days', 'counterparty.confirmed_fraud',
              'counterparty.mins_since_beneficiary_add'}
+RAW_INVALID_JSON = (
+    b'', b'{', b'[]', b'null', b'"not an object"', b'42',
+    b'{"amount":NaN}', b'{"amount":Infinity}', b'{"amount":-Infinity}',
+    b'{"memo":"\xff"}', b'{"memo":"test",}', b'{} {}',
+)
+
+
+def strict_json(raw):
+    def reject_constant(value):
+        raise ValueError(f'Invalid JSON constant: {value}')
+
+    return json.loads(raw.decode('utf-8'), parse_constant=reject_constant)
 
 
 def delivery_groups(fixture):
@@ -93,7 +105,7 @@ def call(base, path, data=None, timeout=8):
     except HTTPError as error:
         response = error
     with response:
-        result = response.status, json.loads(response.read())
+        result = response.status, strict_json(response.read())
     elapsed = time.monotonic() - start
     assert elapsed < timeout, f'{path} took {elapsed:.3f}s (limit {timeout}s)'
     status, payload = result
@@ -114,7 +126,7 @@ def health(base):
 
 
 def run_raw(base):
-    for raw in (b'', b'{', b'[]', b'null', b'"not an object"', b'42'):
+    for raw in RAW_INVALID_JSON:
         status, body, _ = call(base, '/decide', raw)
         compare(status, body, {'status': 400, 'body': {'error': 'MALFORMED_JSON'}})
 
@@ -127,7 +139,7 @@ def replay(base, fixture, token, late_wait=4.1):
             if 'session_id' in event:
                 event['session_id'] += '-' + token
     first = {}
-    maximum = 0.0
+    latencies = []
 
     def send(row, delay=0.0):
         if delay:
@@ -148,7 +160,7 @@ def replay(base, fixture, token, late_wait=4.1):
                 results = [future.result() for future in futures]
         for row, (status, body, elapsed) in zip(group, results):
             event = row['event']
-            maximum = max(maximum, elapsed)
+            latencies.append(elapsed)
             try:
                 compare(status, body, row)
                 if status in (200, 422):
@@ -158,7 +170,7 @@ def replay(base, fixture, token, late_wait=4.1):
                     first[fingerprint] = body
             except AssertionError as error:
                 raise AssertionError(f"{fixture['night']} seq={event.get('seq')} {event.get('type')}: {error}") from error
-    return len(fixture['deliveries']), maximum
+    return len(fixture['deliveries']), latencies
 
 
 def main():
@@ -179,23 +191,26 @@ def main():
     health(args.base_url)
     if not args.skip_raw:
         run_raw(args.base_url)
-        print('PASS raw HTTP malformed/non-object cases (6)')
+        print(f'PASS raw HTTP malformed/non-object cases ({len(RAW_INVALID_JSON)})')
     passed = count = 0
-    slowest = 0.0
+    samples = []
     with ThreadPoolExecutor(max_workers=args.parallel) as pool:
         running = {pool.submit(replay, args.base_url, json.loads(path.read_text(encoding='utf-8')), token): path
                    for path in paths}
         for future in as_completed(running):
             path = running[future]
             try:
-                rows, elapsed = future.result()
+                rows, latencies = future.result()
                 count += rows
-                slowest = max(slowest, elapsed)
+                samples.extend(latencies)
                 passed += 1
-                print(f'PASS {path.stem}: {rows} deliveries, max {elapsed:.3f}s')
+                print(f'PASS {path.stem}: {rows} deliveries, max {max(latencies):.3f}s')
             except (OSError, ValueError, AssertionError) as error:
                 print(f'FAIL {path.stem}: {error}')
-    print(f'{passed}/{len(paths)} nights passed, {count} deliveries in passing nights, max {slowest:.3f}s')
+    samples.sort()
+    summary = ', '.join(f'{name} {samples[math.ceil(len(samples) * q) - 1]:.3f}s'
+                        for name, q in [('p50', 0.5), ('p95', 0.95), ('p99', 0.99), ('max', 1)]) if samples else 'no passing latency samples'
+    print(f'{passed}/{len(paths)} nights passed, {count} deliveries in passing nights, {summary}')
     return 0 if passed == len(paths) else 1
 
 

@@ -3,7 +3,6 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parent
 FIXTURES = ROOT / 'fixtures'
 START = datetime.fromisoformat('2026-12-10T22:30:00+06:00')
@@ -142,4 +141,6 @@ class Night:
 def save_fixture(data, folder):
     folder.mkdir(parents=True, exist_ok=True)
     file = folder / f"{data['night']}.json"
-    file.write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8', newline='\n')
+    payload = json.dumps(data, ensure_ascii=False, indent=1) + '\n'
+    if not file.exists() or file.read_text(encoding='utf-8') != payload:
+        file.write_text(payload, encoding='utf-8', newline='\n')
